@@ -1,4 +1,9 @@
-# Phần 3: Generate & Analyze Telemetry
+---
+title: "Phần 3: Generate & Analyze Telemetry"
+date: "2026-09-02"
+description: "Tạo dấu vết Account Management (Event ID 4720, 4732, 4726), SSH authentication và phân tích telemetry trực tiếp trên Wazuh Dashboard."
+tags: ["Telemetry", "Windows Events", "Threat Hunting", "Wazuh"]
+---
 
 Trong phần này, chúng ta sẽ thực hiện một số thao tác quản trị cơ bản trên máy ảo Windows để cố tình sinh ra dấu vết. Sau đó, chúng ta sẽ truy cập Wazuh Dashboard để phân tích các telemetry này, qua đó hiểu rõ hơn về cách Wazuh và Windows ghi nhận các sự kiện bảo mật.
 

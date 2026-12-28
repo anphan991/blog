@@ -2,17 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence, useScroll, useSpring } from 'framer-motion';
+import { motion, useScroll, useSpring } from 'framer-motion';
 import {
   ArrowLeft,
   Cpu,
-  Database,
-  Globe,
   Zap,
-  ShieldAlert,
   ExternalLink,
   Activity,
   Lock,
+  Moon,
   Unlock,
   Wifi,
   WifiOff,
@@ -20,13 +18,12 @@ import {
   Copy,
   Check,
   AlertTriangle,
-  KeyRound,
-  Layers,
   Clock,
-  CheckCircle2,
-  XCircle,
+  Search,
+  Sun,
 } from 'lucide-react';
 import HackerText from '@/components/HackerText';
+import { getCurrentTheme, toggleThemeWithTransition, type ThemeMode } from '@/lib/theme';
 
 type SmartCardId = 'student_pass' | 'VIP_lab' | 'unregistered_ghost' | 'cloned_sector';
 
@@ -53,7 +50,7 @@ const SMART_CARDS: SmartCardProfile[] = [
     badge: 'PASS_01 // STANDARD',
     name: 'Thẻ Sinh Viên Chính Quy',
     holder: 'PHAN KHANH AN',
-    mssv: '21110XXX',
+    mssv: 'AP-991-LAB',
     uid: 'E2 : 4A : 8B : 1C',
     sak: '0x08 (Mifare 1K)',
     atqa: '0x0004',
@@ -196,21 +193,29 @@ export default function RFIDVaultWorkbenchPage() {
   const [activeBus, setActiveBus] = useState<BusFilter>('all');
   const [selectedAutopsy, setSelectedAutopsy] = useState<string>('case-burnout');
   const [raceSimRunning, setRaceSimRunning] = useState<boolean>(false);
+  const [copiedMutex, setCopiedMutex] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>('dark');
 
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, { stiffness: 120, damping: 30, restDelta: 0.001 });
 
   useEffect(() => {
-    const wasLight = document.documentElement.classList.contains('light-theme');
-    if (wasLight) {
-      document.documentElement.classList.remove('light-theme');
-    }
+    const sync = () => setTheme(getCurrentTheme());
+    const raf = requestAnimationFrame(sync);
+    window.addEventListener('theme-change', sync);
     return () => {
-      if (wasLight) {
-        document.documentElement.classList.add('light-theme');
-      }
+      cancelAnimationFrame(raf);
+      window.removeEventListener('theme-change', sync);
     };
   }, []);
+
+  const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    toggleThemeWithTransition({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    });
+  };
 
   const currentCard = SMART_CARDS.find((c) => c.id === selectedCardId) || SMART_CARDS[0];
   const currentAutopsy = AUTOPSY_CASES.find((a) => a.id === selectedAutopsy) || AUTOPSY_CASES[0];
@@ -294,41 +299,46 @@ export default function RFIDVaultWorkbenchPage() {
   })();
 
   return (
-    <div className="min-h-screen bg-[#060605] text-[#F5F5F0] font-sans selection:bg-amber-400 selection:text-black pb-32 relative overflow-x-hidden">
-      {/* Thanh tiến trình đồng thau / hổ phách */}
+    <div className="min-h-screen bg-transparent text-[var(--ink)] font-sans selection:bg-[var(--accent-amber)] selection:text-[#0e0e11] pb-32 relative z-10 overflow-x-clip">
+      {/* Top Progress Bar */}
       <motion.div
         style={{ scaleX }}
-        className="fixed top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-amber-500 via-orange-400 to-emerald-400 origin-left z-50 shadow-[0_0_15px_#f59e0b]"
-      />
-
-      {/* Họa tiết nền bảng mạch in PCB (Copper Grid & Crosshairs) */}
-      <div
-        className="pointer-events-none fixed inset-0 z-0 opacity-[0.07]"
-        style={{
-          backgroundImage: `
-            linear-gradient(to right, #f59e0b 1px, transparent 1px),
-            linear-gradient(to bottom, #f59e0b 1px, transparent 1px)
-          `,
-          backgroundSize: '64px 64px',
-        }}
+        className="fixed top-0 left-0 right-0 h-[3px] bg-[var(--accent)] origin-left z-50"
       />
 
       {/* Top Workbench Bar */}
-      <nav className="border-b border-[#333330] bg-[#0A0A09]/90 backdrop-blur-md px-6 md:px-12 py-4 flex items-center justify-between sticky top-0 z-40">
+      <nav className="border-b-2 border-[var(--border-ink)] bg-[var(--surface)]/92 backdrop-blur-md px-4 sm:px-6 md:px-12 py-3.5 flex items-center justify-between gap-3 sticky top-0 z-40">
         <Link
           href="/#sec-rfid"
-          className="font-mono text-sm uppercase tracking-widest text-[#D8D8D1] hover:text-amber-400 transition-colors flex items-center gap-2.5"
+          className="studio-btn bg-[var(--surface-2)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white font-mono text-xs font-bold uppercase tracking-widest px-3.5 py-2 flex items-center gap-2 shrink-0"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={15} />
           <HackerText text="RETURN" />
         </Link>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-quick-jump'))}
+            className="studio-btn bg-[var(--surface-2)] font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white px-2.5 py-2 flex items-center gap-1.5 cursor-pointer"
+            aria-label="Open Quick Jump search"
+          >
+            <Search size={12} />
+            <span className="hidden sm:inline">⌘K</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleThemeToggle}
+            className="studio-btn bg-[var(--surface-2)] w-9 h-9 flex items-center justify-center text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white cursor-pointer"
+            aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+          >
+            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
           <a
             href="https://wokwi.com/projects/454856473504871425"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-xs uppercase tracking-widest text-[#D8D8D1] hover:text-amber-400 border border-[#333330] hover:border-amber-400 px-3.5 py-2 transition-colors hidden sm:flex items-center gap-2"
+            className="studio-btn bg-[var(--surface-2)] font-mono text-xs font-bold uppercase tracking-widest text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white px-3.5 py-2 hidden sm:flex items-center gap-2"
           >
             <span>WOKWI_CIRCUIT</span>
             <ExternalLink size={13} />
@@ -337,34 +347,35 @@ export default function RFIDVaultWorkbenchPage() {
             href="https://danganhle0623-iot.hf.space"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-xs uppercase tracking-widest text-black bg-amber-400 hover:bg-amber-300 px-3.5 py-2 transition-colors font-bold flex items-center gap-2"
+            className="studio-btn peel-sticker font-mono text-[11px] sm:text-xs uppercase tracking-widest text-[#0e0e11] bg-[var(--accent-amber)] px-3 sm:px-3.5 py-2 font-bold flex items-center gap-1.5"
           >
-            <span>LIVE_CLOUD_HUD</span>
+            <span>LIVE_CLOUD</span>
             <ExternalLink size={13} />
           </a>
         </div>
       </nav>
 
-      <main className="max-w-[1380px] mx-auto px-6 md:px-12 pt-10 space-y-24 relative z-10">
+      <main className="max-w-[1380px] mx-auto px-4 sm:px-6 md:px-12 pt-10 space-y-20 relative z-10">
         {/* ═══════════════════════════════════════════════════════════════════════════
             ACT I: THE INTERACTIVE RFID VAULT WORKBENCH (HERO + PHYSICAL TEST BENCH)
         ═══════════════════════════════════════════════════════════════════════════ */}
         <section className="space-y-8">
           {/* Compact Editorial Title Strip */}
-          <div className="border-b border-[#333330] pb-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="studio-card p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-2.5 font-mono text-xs uppercase tracking-[0.22em] text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3.5 py-1.5">
-                <Radio size={14} className="animate-pulse" />
-                <span>HARDWARE TESTBENCH // 13.56 MHZ ISO/IEC 14443A + ESP32 FREERTOS</span>
+              <div className="inline-flex items-center gap-2.5 font-mono text-[11px] sm:text-xs font-bold uppercase tracking-[0.16em] text-[#92400e] dark:text-[#fbbf24] bg-[#fef3c7] dark:bg-[#2a1d06] border-2 border-[#b45309] dark:border-[#f59e0b] px-3.5 py-1.5">
+                <Radio size={14} className="animate-pulse shrink-0" />
+                <span>HARDWARE TESTBENCH {'//'} 13.56 MHZ ISO/IEC 14443A + ESP32 FREERTOS</span>
               </div>
-              <h1 className="font-serif text-4xl sm:text-6xl font-light text-white tracking-tight leading-[1.06]">
-                IoT RFID Vault: <span className="italic text-amber-400">Tactile Hardware Lab</span>
+              <h1 className="font-serif text-4xl sm:text-6xl font-semibold text-[var(--ink)] tracking-tight leading-[1.06]">
+                IoT RFID Vault:{' '}
+                <span className="italic text-[#b45309] dark:text-[#fbbf24]">Tactile Hardware Lab</span>
               </h1>
             </div>
-            <p className="text-[#A9A9A2] text-base md:text-lg max-w-xl leading-relaxed font-light">
-              {' '}
-              <span className="font-mono text-white">13.56 MHz</span>{' '}
-              <span className="font-mono text-white">Mutex</span> 
+            <p className="text-[var(--ink-muted)] text-sm sm:text-base md:text-lg max-w-xl leading-relaxed font-normal">
+              Mô phỏng trực tiếp đầu đọc MFRC522{' '}
+              <span className="font-mono font-bold text-[var(--ink)]">13.56 MHz</span>, hàng đợi FreeRTOS hai nhân trên ESP32 và khóa{' '}
+              <span className="font-mono font-bold text-[var(--ink)]">Mutex</span> chống Race Condition trên FastAPI.
             </p>
           </div>
 
@@ -372,102 +383,117 @@ export default function RFIDVaultWorkbenchPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-xs">
             {/* Switch 1: Wi-Fi Link */}
             <button
+              type="button"
+              aria-pressed={wifiOnline}
               onClick={handleToggleWifi}
-              className={`p-4 border text-left transition-all cursor-pointer flex items-center justify-between ${
+              className={`p-4 border-2 border-[var(--border-ink)] text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
                 wifiOnline
-                  ? 'border-emerald-500/40 bg-[#08120D] text-emerald-300'
-                  : 'border-amber-500 bg-amber-500/10 text-amber-300 shadow-[0_0_20px_rgba(245,158,11,0.15)]'
+                  ? 'bg-[#dcfce7] text-[#14532d] dark:bg-[#081f13] dark:text-[#4ade80] shadow-[4px_4px_0_#15803d]'
+                  : 'bg-[#fef3c7] text-[#78350f] dark:bg-[#2a1d06] dark:text-[#fbbf24] shadow-[4px_4px_0_#d97706]'
               }`}
             >
-              <div className="space-y-1">
-                <div className="text-[10px] text-[#A9A9A2] uppercase">SW_01 // KẾT NỐI WI-FI (CORE 0)</div>
+              <div className="space-y-1 min-w-0">
+                <div className="text-[10px] opacity-80 font-bold uppercase">SW_01 {'//'} KẾT NỐI WI-FI (CORE 0)</div>
                 <div className="text-sm font-bold flex items-center gap-2">
-                  {wifiOnline ? <Wifi size={15} /> : <WifiOff size={15} />}
+                  {wifiOnline ? <Wifi size={15} className="shrink-0" /> : <WifiOff size={15} className="shrink-0" />}
                   <span>{wifiOnline ? 'ONLINE (ĐỒNG BỘ TỨC THỜI)' : 'OFFLINE (LƯU ĐỆM VÀO RAM)'}</span>
                 </div>
               </div>
-              <span className="px-2 py-1 border border-current text-[10px] font-bold">BẬT</span>
+              <span className="px-2.5 py-1 border-2 border-current text-[10px] font-black shrink-0 bg-[var(--surface)] text-[var(--ink)]">
+                {wifiOnline ? 'BẬT' : 'TẮT'}
+              </span>
             </button>
 
             {/* Switch 2: Shift Window Lock */}
             <button
+              type="button"
+              aria-pressed={shiftActive}
               onClick={() => setShiftActive(!shiftActive)}
-              className={`p-4 border text-left transition-all cursor-pointer flex items-center justify-between ${
+              className={`p-4 border-2 border-[var(--border-ink)] text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
                 shiftActive
-                  ? 'border-[#333330] bg-[#0D0D0C] text-white hover:border-amber-400/50'
-                  : 'border-red-500 bg-red-500/10 text-red-300 shadow-[0_0_20px_rgba(239,68,68,0.15)]'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-[4px_4px_0_var(--shadow-color)]'
+                  : 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#260b0e] dark:text-[#f87171] shadow-[4px_4px_0_#ef4444]'
               }`}
             >
-              <div className="space-y-1">
-                <div className="text-[10px] text-[#A9A9A2] uppercase">SW_02 // KHUNG GIỜ CA HỌC (SHIFT LOCK)</div>
+              <div className="space-y-1 min-w-0">
+                <div className="text-[10px] opacity-80 font-bold uppercase">SW_02 {'//'} KHUNG GIỜ CA HỌC (SHIFT LOCK)</div>
                 <div className="text-sm font-bold flex items-center gap-2">
-                  <Clock size={15} className={shiftActive ? 'text-amber-400' : 'text-red-400'} />
+                  <Clock size={15} className="shrink-0 text-[var(--accent)]" />
                   <span>{shiftActive ? 'TRONG CA (07:30 - 11:00)' : 'NGOÀI GIỜ (CHẶN API 403)'}</span>
                 </div>
               </div>
-              <span className="px-2 py-1 border border-current text-[10px] font-bold">BẬT</span>
+              <span className="px-2.5 py-1 border-2 border-current text-[10px] font-black shrink-0 bg-[var(--surface-2)] text-[var(--ink)]">
+                {shiftActive ? 'BẬT' : 'TẮT'}
+              </span>
             </button>
 
             {/* Switch 3: FastAPI Mutex Lock */}
             <button
+              type="button"
+              aria-pressed={mutexEnabled}
               onClick={() => setMutexEnabled(!mutexEnabled)}
-              className={`p-4 border text-left transition-all cursor-pointer flex items-center justify-between ${
+              className={`p-4 border-2 border-[var(--border-ink)] text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
                 mutexEnabled
-                  ? 'border-[#333330] bg-[#0D0D0C] text-white hover:border-amber-400/50'
-                  : 'border-red-500 bg-red-500/10 text-red-300 shadow-[0_0_20px_rgba(239,68,68,0.15)]'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-[4px_4px_0_var(--shadow-color)]'
+                  : 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#260b0e] dark:text-[#f87171] shadow-[4px_4px_0_#ef4444]'
               }`}
             >
-              <div className="space-y-1">
-                <div className="text-[10px] text-[#A9A9A2] uppercase">SW_03 // MUTEX</div>
+              <div className="space-y-1 min-w-0">
+                <div className="text-[10px] opacity-80 font-bold uppercase">SW_03 {'//'} MUTEX</div>
                 <div className="text-sm font-bold flex items-center gap-2">
                   {mutexEnabled ? (
-                    <Lock size={15} className="text-emerald-400" />
+                    <Lock size={15} className="text-[#15803d] dark:text-[#4ade80] shrink-0" />
                   ) : (
-                    <Unlock size={15} className="text-red-400" />
+                    <Unlock size={15} className="text-[#dc2626] dark:text-[#f87171] shrink-0" />
                   )}
                   <span>{mutexEnabled ? 'MUTEX: ON (AN TOÀN ACID)' : 'MUTEX: OFF (LỖI RACE CONDITION)'}</span>
                 </div>
               </div>
-              <span className="px-2 py-1 border border-current text-[10px] font-bold">BẬT</span>
+              <span className="px-2.5 py-1 border-2 border-current text-[10px] font-black shrink-0 bg-[var(--surface-2)] text-[var(--ink)]">
+                {mutexEnabled ? 'BẬT' : 'TẮT'}
+              </span>
             </button>
           </div>
 
           {/* Main Workbench Deck: Left = Physical Card & Copper Coil Reader | Right = Dual-Core Silicon Die & Logic Analyzer */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 bg-[#0B0B0A] border border-[#333330] p-6 md:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 studio-card p-5 sm:p-6 md:p-8">
             {/* LEFT BENCH (5 cols): Physical Smart Card Wallet + Copper Antenna Coil + LCD/Solenoid */}
-            <div className="lg:col-span-5 flex flex-col justify-between space-y-6 border border-[#2A2A26] bg-[#060605] p-5">
+            <div className="lg:col-span-5 flex flex-col justify-between space-y-6 border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-5">
               {/* 1. Card Selector Tabs */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between font-mono text-xs text-[#A9A9A2] border-b border-[#262624] pb-2.5">
-                  <span className="text-white font-bold">BƯỚC 1: CHỌN THẺ MIFARE 1K TRÊN TAY</span>
-                  <span className="text-amber-400">ISO-14443A</span>
+                <div className="flex items-center justify-between font-mono text-xs text-[var(--ink-muted)] border-b-2 border-[var(--border-subtle)] pb-2.5">
+                  <span className="text-[var(--ink)] font-bold">BƯỚC 1: CHỌN THẺ MIFARE 1K</span>
+                  <span className="font-bold text-[#b45309] dark:text-[#fbbf24]">ISO-14443A</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-xs">
                   {SMART_CARDS.map((card, idx) => {
                     const active = card.id === selectedCardId;
                     return (
                       <button
                         key={card.id}
+                        type="button"
                         onClick={() => {
                           setSelectedCardId(card.id);
                           triggerCardTap(card);
                         }}
-                        className={`p-2.5 border text-left transition-all cursor-pointer ${
+                        className={`p-2.5 border-2 border-[var(--border-ink)] text-left transition-all cursor-pointer ${
                           active
-                            ? 'border-amber-400 bg-amber-500/10 text-white font-bold'
-                            : 'border-[#262624] bg-[#0D0D0C] text-[#A9A9A2] hover:border-[#555550]'
+                            ? 'bg-[var(--accent-amber)] text-[#0e0e11] font-bold shadow-[3px_3px_0_var(--shadow-ink)]'
+                            : 'bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        <div className="text-[10px] text-amber-400">THẺ 0{idx + 1}</div>
-                        <div className="truncate text-[11px] mt-0.5">{card.holder.split(' ').slice(-2).join(' ')}</div>
+                        <div className={`text-[10px] font-bold ${active ? 'text-[#0e0e11]' : 'text-[#b45309] dark:text-[#fbbf24]'}`}>
+                          THẺ 0{idx + 1}
+                        </div>
+                        <div className="truncate text-[11px] mt-0.5">{card.holder}</div>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* 2. Interactive Translucent PCB Smart Card + Copper Induction Coil */}
-              <div className="relative border border-[#2A2A26] bg-[#090908] p-5 overflow-hidden">
+              {/* 2. Interactive Translucent PCB Smart Card + Copper Induction Coil (Hardware Dark Bezel) */}
+              <div className="relative border-2 border-[var(--border-ink)] bg-[#090a0f] p-5 overflow-hidden text-white">
                 {/* Copper Antenna Trace Rings in Background */}
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-25">
                   {[90, 140, 190, 240].map((size, i) => (
@@ -553,10 +579,10 @@ export default function RFIDVaultWorkbenchPage() {
                 </div>
 
                 <div
-                  className={`sm:col-span-4 border p-3.5 flex flex-col justify-between ${
+                  className={`sm:col-span-4 border-2 p-3.5 flex flex-col justify-between ${
                     relayUnlocked && shiftActive && currentCard.isRegistered
-                      ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-300'
-                      : 'border-red-500/40 bg-red-950/20 text-red-300'
+                      ? 'border-[#10b981] bg-[#061810] text-[#6ee7b7]'
+                      : 'border-[#ef4444] bg-[#1a0808] text-[#fca5a5]'
                   }`}
                 >
                   <div className="text-[10px] opacity-75">RELAY GPIO 2</div>
@@ -580,8 +606,8 @@ export default function RFIDVaultWorkbenchPage() {
 
             {/* RIGHT BENCH (7 cols): ESP32 Dual-Core Silicon Die + SPI Logic Analyzer + xQueue Ring Buffer */}
             <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
-              {/* 1. SPI Digital Logic Analyzer Waveform */}
-              <div className="border border-[#2A2A26] bg-[#060605] p-5 space-y-3 font-mono">
+              {/* 1. SPI Digital Logic Analyzer Waveform (Hardware Bezel) */}
+              <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] p-5 space-y-3 font-mono text-white">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222220] pb-2.5 text-xs">
                   <span className="text-white font-bold flex items-center gap-2">
                     <Activity size={15} className="text-amber-400" />
@@ -617,8 +643,8 @@ export default function RFIDVaultWorkbenchPage() {
                 </div>
               </div>
 
-              {/* 2. ESP32 Dual-Core Silicon Die Architecture & xQueue Ring Buffer */}
-              <div className="border border-[#2A2A26] bg-[#060605] p-5 space-y-4 font-mono">
+              {/* 2. ESP32 Dual-Core Silicon Die Architecture & xQueue Ring Buffer (Hardware Bezel) */}
+              <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] p-5 space-y-4 font-mono text-white">
                 <div className="flex items-center justify-between border-b border-[#222220] pb-2.5 text-xs">
                   <span className="text-white font-bold">
                     ESP32 DUAL-CORE XTENSA LX6 // PHÂN TÁCH TIẾN TRÌNH FREERTOS
@@ -722,27 +748,27 @@ export default function RFIDVaultWorkbenchPage() {
             ACT II: INTERACTIVE CONCURRENCY LAB (MUTEX LOCK VS RACE CONDITION TIMELINE)
         ═══════════════════════════════════════════════════════════════════════════ */}
         <section className="space-y-6">
-          <div className="border-b border-[#333330] pb-4 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="border-b-2 border-[var(--border-ink)] pb-4 flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-amber-400 mb-1.5">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] font-bold text-[#b45309] dark:text-[#fbbf24] mb-1.5">
                 CONCURRENCY CONTROL // FASTAPI ASYNCIO.LOCK() &amp; ACID TRANSACTION
               </p>
-              <h2 className="font-serif text-3xl sm:text-4xl font-light text-white">
-              Race Condition khi nhiều sinh viên quẹt thẻ cùng lúc
+              <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[var(--ink)]">
+                Race Condition khi nhiều sinh viên quẹt thẻ cùng lúc
               </h2>
             </div>
 
-            <div className="flex items-center gap-3 font-mono text-xs">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
               <button
                 onClick={() => {
                   setMutexEnabled(true);
                   setRaceSimRunning(true);
                   setTimeout(() => setRaceSimRunning(false), 600);
                 }}
-                className={`px-4 py-2.5 border cursor-pointer font-bold transition-all ${
+                className={`studio-btn px-4 py-2.5 cursor-pointer font-bold ${
                   mutexEnabled
-                    ? 'border-emerald-400 bg-emerald-400 text-black'
-                    : 'border-[#333330] bg-[#111111] text-[#D8D8D1]'
+                    ? 'bg-[var(--accent-lime)] text-[#0e0e11]'
+                    : 'bg-[var(--surface)] text-[var(--ink)]'
                 }`}
               >
                 BẬT MUTEX LOCK (ACID SAFE)
@@ -753,10 +779,10 @@ export default function RFIDVaultWorkbenchPage() {
                   setRaceSimRunning(true);
                   setTimeout(() => setRaceSimRunning(false), 600);
                 }}
-                className={`px-4 py-2.5 border cursor-pointer font-bold transition-all ${
+                className={`studio-btn px-4 py-2.5 cursor-pointer font-bold ${
                   !mutexEnabled
-                    ? 'border-red-500 bg-red-500 text-white'
-                    : 'border-[#333330] bg-[#111111] text-[#D8D8D1]'
+                    ? 'bg-[#ef4444] text-white'
+                    : 'bg-[var(--surface)] text-[var(--ink)]'
                 }`}
               >
                 TẮT MUTEX (XEM LỖI GHI ĐÈ)
@@ -764,9 +790,13 @@ export default function RFIDVaultWorkbenchPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 bg-[#0B0B0A] border border-[#333330] p-6 md:p-8 font-mono text-xs">
-            {/* Timeline Visualizer (7 cols) */}
-            <div className="lg:col-span-7 border border-[#2A2A26] bg-[#060605] p-5 space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 studio-card p-5 sm:p-6 md:p-8 font-mono text-xs">
+            {/* Timeline Visualizer (7 cols - Hardware Bezel) */}
+            <div
+              className={`lg:col-span-7 border-2 bg-[#0a0c12] text-white p-5 space-y-5 transition-colors ${
+                raceSimRunning ? 'border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.22)]' : 'border-[var(--border-ink)]'
+              }`}
+            >
               <div className="flex items-center justify-between border-b border-[#222220] pb-3">
                 <span className="text-white font-bold">
                   BIỂU ĐỒ THỜI GIAN THỰC THI 2 REQUEST ĐỒNG THỜI (T = 0ms)
@@ -832,19 +862,36 @@ export default function RFIDVaultWorkbenchPage() {
             </div>
 
             {/* Code & Explanation Box (5 cols) */}
-            <div className="lg:col-span-5 border border-[#2A2A26] bg-[#060605] p-5 flex flex-col justify-between space-y-4">
+            <div className="lg:col-span-5 border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-5 flex flex-col justify-between space-y-4">
               <div className="space-y-2">
-                <div className="text-amber-400 font-bold uppercase tracking-wider">
+                <div className="text-[#b45309] dark:text-[#fbbf24] font-bold uppercase tracking-wider">
                   CƠ CHẾ KHÓA VÙNG GĂNG TRÊN FASTAPI
                 </div>
-                <p className="text-sm text-[#D8D8D1] font-sans leading-relaxed">
+                <p className="text-sm text-[var(--ink-2)] font-sans leading-relaxed">
                   {mutexEnabled
                     ? 'Khi bật asyncio.Lock(), mỗi thời điểm chỉ có duy nhất 1 tiến trình được phép đọc và cập nhật số buổi vắng của sinh viên trong Supabase. Kết quả thử nghiệm thực tế 20 thẻ quẹt liên tiếp trong 15 giây đạt tỷ lệ thành công 20/20 (0% mất gói).'
                     : 'Nếu không có Mutex Lock, 2 request đến cùng lúc sẽ cùng đọc giá trị cũ trước khi luồng kia kịp lưu, dẫn đến ghi đè kết quả (Lost Update) và làm sai lệch trạng thái cấm thi của sinh viên.'}
                 </p>
               </div>
 
-              <pre className="bg-[#0B0B09] border border-[#222220] p-3.5 text-[11px] text-[#D8D8D1] overflow-x-auto leading-relaxed">
+              <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white">
+                <div className="flex items-center justify-between px-3.5 py-2 border-b border-[#252b3d] bg-[#121624] text-[10px] uppercase tracking-wider text-[#9aa5c4]">
+                  <span>fastapi_mutex.py</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const snippet = `attendance_mutex = asyncio.Lock()\n\n@app.post("/api/attendance")\nasync def record_attendance(payload: SwipePayload):\n    async with attendance_mutex:  # Khóa vùng găng ACID\n        student = await db.fetch_student(payload.uid)\n        await db.commit_attendance_atomic(student)`;
+                      navigator.clipboard?.writeText(snippet);
+                      setCopiedMutex(true);
+                      setTimeout(() => setCopiedMutex(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 border border-[#3a4259] text-white hover:border-amber-400 hover:text-amber-400 transition-colors cursor-pointer"
+                  >
+                    {copiedMutex ? <Check size={11} /> : <Copy size={11} />}
+                    <span>{copiedMutex ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <pre className="p-3.5 text-[11px] text-[#D8D8D1] overflow-x-auto leading-relaxed">
 {`attendance_mutex = asyncio.Lock()
 
 @app.post("/api/attendance")
@@ -852,7 +899,8 @@ async def record_attendance(payload: SwipePayload):
     async with attendance_mutex:  # Khóa vùng găng ACID
         student = await db.fetch_student(payload.uid)
         await db.commit_attendance_atomic(student)`}
-              </pre>
+                </pre>
+              </div>
             </div>
           </div>
         </section>
@@ -861,20 +909,20 @@ async def record_attendance(payload: SwipePayload):
             ACT III: INTERACTIVE PCB SCHEMATIC & HARDWARE AUTOPSY LAB
         ═══════════════════════════════════════════════════════════════════════════ */}
         <section className="space-y-6">
-          <div className="border-b border-[#333330] pb-4">
-            <p className="font-mono text-xs md:text-sm uppercase tracking-[0.2em] text-amber-400 mb-1.5">
+          <div className="border-b-2 border-[var(--border-ink)] pb-4">
+            <p className="font-mono text-xs md:text-sm font-bold uppercase tracking-[0.2em] text-[#b45309] dark:text-[#fbbf24] mb-1.5">
               PCB SCHEMATIC &amp; HARDWARE POST-MORTEM // SƠ ĐỒ MẠCH IN &amp; HỒ SƠ XỬ LÝ SỰ CỐ
             </p>
-            <h2 className="font-serif text-3xl sm:text-5xl font-light text-white">
+            <h2 className="font-serif text-3xl sm:text-5xl font-semibold text-[var(--ink)]">
               SPI / I2C / Power và các lỗi phần cứng thường gặp
             </h2>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Left (7 cols): Interactive Copper PCB Schematic Canvas */}
-            <div className="lg:col-span-7 border border-[#333330] bg-[#0B0B0A] p-6 md:p-7 flex flex-col justify-between space-y-6">
+            <div className="lg:col-span-7 studio-card p-6 md:p-7 flex flex-col justify-between space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-xs md:text-sm">
-                <span className="text-white font-bold">BẤM CHỌN ĐƯỜNG TÍN HIỆU TRÊN MẠCH IN:</span>
+                <span className="text-[var(--ink)] font-bold">CHỌN ĐƯỜNG TÍN HIỆU TRÊN MẠCH IN:</span>
                 <div className="flex flex-wrap gap-2">
                   {[
                     { id: 'all' as const, label: 'TẤT CẢ' },
@@ -886,10 +934,10 @@ async def record_attendance(payload: SwipePayload):
                     <button
                       key={b.id}
                       onClick={() => setActiveBus(b.id)}
-                      className={`px-3 py-1.5 border cursor-pointer transition-colors ${
+                      className={`px-3 py-1.5 border-2 border-[var(--border-ink)] cursor-pointer transition-colors ${
                         activeBus === b.id
-                          ? 'border-amber-400 bg-amber-400 text-black font-bold'
-                          : 'border-[#333330] bg-[#060605] text-[#D8D8D1] hover:text-white'
+                          ? 'bg-[var(--accent-amber)] text-[#0e0e11] font-bold shadow-[2px_2px_0_var(--shadow-ink)]'
+                          : 'bg-[var(--surface-2)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
                       }`}
                     >
                       {b.label}
@@ -1075,20 +1123,20 @@ async def record_attendance(payload: SwipePayload):
                   <div
                     key={trace.id}
                     onClick={() => setActiveBus(trace.id)}
-                    className={`p-4 border cursor-pointer transition-colors ${
+                    className={`p-4 border-2 border-[var(--border-ink)] cursor-pointer transition-colors ${
                       activeBus === trace.id
-                        ? 'border-amber-400 bg-[#14120B]'
-                        : 'border-[#262622] bg-[#060605] hover:border-[#444]'
+                        ? 'bg-[var(--surface-2)] shadow-[4px_4px_0_var(--shadow-color)]'
+                        : 'bg-[var(--surface)] hover:bg-[var(--surface-2)]'
                     }`}
                   >
-                    <div className="text-sm md:text-base font-bold text-white flex items-center justify-between">
+                    <div className="text-sm md:text-base font-bold text-[var(--ink)] flex items-center justify-between">
                       <span>{trace.label}</span>
                       <span style={{ color: trace.color }}>●</span>
                     </div>
-                    <div className="text-xs md:text-sm text-amber-400 mt-1.5 font-semibold">
+                    <div className="text-xs md:text-sm text-[#b45309] dark:text-[#fbbf24] mt-1.5 font-semibold">
                       {trace.pins}
                     </div>
-                    <p className="text-sm text-[#D8D8D1] font-sans mt-2 leading-relaxed">
+                    <p className="text-sm text-[var(--ink-muted)] font-sans mt-2 leading-relaxed">
                       {trace.desc}
                     </p>
                   </div>
@@ -1097,9 +1145,9 @@ async def record_attendance(payload: SwipePayload):
             </div>
 
             {/* Right (5 cols): Hardware Autopsy & Post-Mortem Dossier */}
-            <div className="lg:col-span-5 border border-[#333330] bg-[#0B0B0A] p-6 md:p-7 flex flex-col justify-between font-mono">
+            <div className="lg:col-span-5 studio-card p-6 md:p-7 flex flex-col justify-between font-mono">
               <div className="space-y-5 h-full flex flex-col">
-                <div className="text-sm md:text-base text-amber-400 font-bold uppercase tracking-widest border-b border-[#262622] pb-3.5 flex items-center justify-between">
+                <div className="text-sm md:text-base text-[#b45309] dark:text-[#fbbf24] font-bold uppercase tracking-widest border-b-2 border-[var(--border-subtle)] pb-3.5 flex items-center justify-between">
                   <span>4 CASES THƯỜNG GẶP</span>
                   <AlertTriangle size={18} />
                 </div>
@@ -1111,13 +1159,15 @@ async def record_attendance(payload: SwipePayload):
                       <button
                         key={c.id}
                         onClick={() => setSelectedAutopsy(c.id)}
-                        className={`p-3.5 md:p-4 border text-left cursor-pointer transition-all ${
+                        className={`p-3.5 md:p-4 border-2 border-[var(--border-ink)] text-left cursor-pointer transition-all ${
                           active
-                            ? 'border-amber-400 bg-amber-500/10 text-white font-bold shadow-[0_0_20px_rgba(245,158,11,0.12)]'
-                            : 'border-[#262622] bg-[#060605] text-[#A9A9A2] hover:border-[#555] hover:text-white'
+                            ? 'bg-[var(--accent-amber)] text-[#0e0e11] font-bold shadow-[3px_3px_0_var(--shadow-ink)]'
+                            : 'bg-[var(--surface-2)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
                         }`}
                       >
-                        <div className="text-xs text-amber-400 font-bold">{c.code}</div>
+                        <div className={`text-xs font-bold ${active ? 'text-[#0e0e11]' : 'text-[#b45309] dark:text-[#fbbf24]'}`}>
+                          {c.code}
+                        </div>
                         <div className="line-clamp-2 text-sm font-sans mt-1 leading-snug">
                           {c.title}
                         </div>
@@ -1130,39 +1180,39 @@ async def record_attendance(payload: SwipePayload):
                   key={currentAutopsy.id}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="border border-[#2A2A26] bg-[#060605] p-6 space-y-5 flex-1 flex flex-col justify-between"
+                  className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-5 flex-1 flex flex-col justify-between"
                 >
                   <div className="space-y-4">
                     <div>
-                      <div className="text-xs md:text-sm text-red-400 font-bold uppercase tracking-wider">
-                        {currentAutopsy.code} // POST-MORTEM REPORT
+                      <div className="text-xs md:text-sm text-[#dc2626] dark:text-[#f87171] font-bold uppercase tracking-wider">
+                        {currentAutopsy.code} {'//'} POST-MORTEM REPORT
                       </div>
-                      <h3 className="text-lg md:text-2xl font-bold text-white font-sans mt-1.5 leading-snug">
+                      <h3 className="text-lg md:text-2xl font-bold text-[var(--ink)] font-sans mt-1.5 leading-snug">
                         {currentAutopsy.title}
                       </h3>
                     </div>
 
-                    <div className="bg-[#120808] border border-red-500/30 p-4 text-xs md:text-sm text-red-300 leading-relaxed">
-                      <div className="text-xs text-red-400 font-bold mb-1">TELEMETRY TRACE:</div>
+                    <div className="bg-[#18080a] border-2 border-[#ef4444] p-4 text-xs md:text-sm text-[#fecaca] leading-relaxed">
+                      <div className="text-xs text-[#f87171] font-bold mb-1">TELEMETRY TRACE:</div>
                       {currentAutopsy.oscilloscope}
                     </div>
                   </div>
 
                   <div className="space-y-3.5 font-sans text-base leading-relaxed pt-2">
-                    <p className="text-[#E5E5DF]">
-                      <strong className="text-white font-mono text-xs md:text-sm uppercase mr-2">
+                    <p className="text-[var(--ink-2)]">
+                      <strong className="text-[var(--ink)] font-mono text-xs md:text-sm uppercase mr-2">
                         Hiện tượng:
                       </strong>
                       {currentAutopsy.symptom}
                     </p>
-                    <p className="text-[#C8C8C0]">
-                      <strong className="text-amber-400 font-mono text-xs md:text-sm uppercase mr-2">
+                    <p className="text-[var(--ink-muted)]">
+                      <strong className="text-[#b45309] dark:text-[#fbbf24] font-mono text-xs md:text-sm uppercase mr-2">
                         Nguyên nhân gốc:
                       </strong>
                       {currentAutopsy.cause}
                     </p>
-                    <p className="text-emerald-300 pt-3 border-t border-[#222220]">
-                      <strong className="text-emerald-400 font-mono text-xs md:text-sm uppercase mr-2">
+                    <p className="text-[#15803d] dark:text-[#4ade80] pt-3 border-t border-[var(--border-subtle)] font-medium">
+                      <strong className="font-mono text-xs md:text-sm uppercase mr-2">
                         Khắc phục:
                       </strong>
                       {currentAutopsy.patch}
@@ -1177,13 +1227,13 @@ async def record_attendance(payload: SwipePayload):
         {/* ═══════════════════════════════════════════════════════════════════════════
             ACT IV: FIELD BENCHMARK TELEMETRY & LIVE SANDBOX PORTALS
         ═══════════════════════════════════════════════════════════════════════════ */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 bg-[#0B0B0A] border border-[#333330] p-6 md:p-8 font-mono">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 studio-card p-6 md:p-8 font-mono">
           <div className="lg:col-span-7 space-y-6">
-            <div className="border-b border-[#262622] pb-3.5">
-              <div className="text-xs md:text-sm text-amber-400 uppercase tracking-widest mb-1.5">
+            <div className="border-b-2 border-[var(--border-subtle)] pb-3.5">
+              <div className="text-xs md:text-sm font-bold text-[#b45309] dark:text-[#fbbf24] uppercase tracking-widest mb-1.5">
                 FIELD AUDIT // ĐỐI CHIẾU THỰC NGHIỆM (30 THẺ MIFARE 1K &amp; 20 LƯỢT QUẸT DỒN DẬP)
               </div>
-              <h3 className="font-serif text-2xl sm:text-4xl text-white font-light">
+              <h3 className="font-serif text-2xl sm:text-4xl text-[var(--ink)] font-semibold">
                 So sánh độ trễ phản hồi: Phần cứng ESP32 thật vs Mô phỏng Wokwi
               </h3>
             </div>
@@ -1191,70 +1241,70 @@ async def record_attendance(payload: SwipePayload):
             <div className="space-y-5 text-xs md:text-sm">
               <div className="space-y-2">
                 <div className="flex justify-between gap-4">
-                  <span className="text-white font-bold">
+                  <span className="text-[var(--ink)] font-bold">
                     1. Phản hồi tại chỗ qua RAM Edge Cache (ESP32 Thật)
                   </span>
-                  <span className="text-emerald-400 font-bold shrink-0">
+                  <span className="text-[#15803d] dark:text-[#4ade80] font-bold shrink-0">
                     0.08s - 0.61s (Tức thời)
                   </span>
                 </div>
-                <div className="w-full h-3.5 bg-[#161614] border border-[#262622] overflow-hidden">
+                <div className="w-full h-3.5 bg-[var(--surface-2)] border border-[var(--border-ink)] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     whileInView={{ width: '14%' }}
                     viewport={{ once: false, amount: 0.4 }}
                     transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.05 }}
-                    className="h-full bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.6)]"
+                    className="h-full bg-[#22c55e]"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="flex justify-between gap-4">
-                  <span className="text-white font-bold">
+                  <span className="text-[var(--ink)] font-bold">
                     2. Phản hồi mô phỏng trên Wokwi Simulator
                   </span>
-                  <span className="text-amber-400 font-bold shrink-0">0.80s (Ổn định)</span>
+                  <span className="text-[#b45309] dark:text-[#fbbf24] font-bold shrink-0">0.80s (Ổn định)</span>
                 </div>
-                <div className="w-full h-3.5 bg-[#161614] border border-[#262622] overflow-hidden">
+                <div className="w-full h-3.5 bg-[var(--surface-2)] border border-[var(--border-ink)] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     whileInView={{ width: '22%' }}
                     viewport={{ once: false, amount: 0.4 }}
                     transition={{ duration: 1.0, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
-                    className="h-full bg-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.6)]"
+                    className="h-full bg-[#f59e0b]"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="flex justify-between gap-4">
-                  <span className="text-white font-bold">
+                  <span className="text-[var(--ink)] font-bold">
                     3. Đồng bộ ngầm Cloud RTT (Hugging Face Cold-Start -&gt; Supabase)
                   </span>
-                  <span className="text-[#38BDF8] font-bold shrink-0">
+                  <span className="text-[var(--accent)] font-bold shrink-0">
                     3.80s - 4.53s (Chạy ngầm trên Core 0)
                   </span>
                 </div>
-                <div className="w-full h-3.5 bg-[#161614] border border-[#262622] overflow-hidden">
+                <div className="w-full h-3.5 bg-[var(--surface-2)] border border-[var(--border-ink)] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     whileInView={{ width: '78%' }}
                     viewport={{ once: false, amount: 0.4 }}
                     transition={{ duration: 1.25, ease: [0.22, 1, 0.36, 1], delay: 0.35 }}
-                    className="h-full bg-[#38BDF8] shadow-[0_0_14px_rgba(56,189,248,0.6)]"
+                    className="h-full bg-[var(--accent)]"
                   />
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-5 border border-[#2A2A26] bg-[#060605] p-6 flex flex-col justify-between space-y-5">
+          <div className="lg:col-span-5 border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 flex flex-col justify-between space-y-5">
             <div className="space-y-2.5">
-              <div className="text-xs md:text-sm text-emerald-400 font-bold uppercase tracking-widest">
+              <div className="text-xs md:text-sm text-[#15803d] dark:text-[#4ade80] font-bold uppercase tracking-widest">
                 TRẢI NGHIỆM HỆ THỐNG TRỰC TUYẾN
               </div>
-              <p className="text-sm md:text-base text-[#D8D8D1] font-sans leading-relaxed">
+              <p className="text-sm md:text-base text-[var(--ink-2)] font-sans leading-relaxed">
                 Truy cập trực tiếp bảng điều khiển quản trị điểm danh trên Hugging Face Spaces hoặc chạy thử mạch phần cứng ESP32 + MFRC522 trên trình mô phỏng Wokwi:
               </p>
             </div>
@@ -1264,7 +1314,7 @@ async def record_attendance(payload: SwipePayload):
                 href="https://danganhle0623-iot.hf.space"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full p-4 border border-amber-400 bg-amber-400 text-black hover:bg-amber-300 transition-colors font-bold uppercase tracking-widest flex items-center justify-between"
+                className="studio-btn peel-sticker w-full p-4 bg-[var(--accent-amber)] text-[#0e0e11] font-bold uppercase tracking-widest flex items-center justify-between"
               >
                 <span>MỞ CỔNG QUẢN TRỊ LIVE PORTAL</span>
                 <ExternalLink size={16} />
@@ -1273,7 +1323,7 @@ async def record_attendance(payload: SwipePayload):
                 href="https://wokwi.com/projects/454856473504871425"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full p-4 border border-[#333330] bg-[#111111] text-white hover:border-amber-400 hover:text-amber-400 transition-colors font-bold uppercase tracking-widest flex items-center justify-between"
+                className="studio-btn w-full p-4 bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white font-bold uppercase tracking-widest flex items-center justify-between"
               >
                 <span>CHẠY MÔ PHỎNG MẠCH WOKWI</span>
                 <Cpu size={16} />
@@ -1283,26 +1333,26 @@ async def record_attendance(payload: SwipePayload):
         </section>
 
         {/* Bottom Return Bar */}
-        <div className="pt-8 border-t border-[#333330] space-y-8">
+        <div className="pt-8 border-t-2 border-[var(--border-ink)] space-y-8">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-sm">
             <Link
               href="/#sec-rfid"
-              className="uppercase tracking-widest text-[#D8D8D1] hover:text-amber-400 transition-colors inline-flex items-center gap-2.5 border border-[#333330] hover:border-amber-400 px-6 py-3"
+              className="studio-btn bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white font-bold uppercase tracking-widest inline-flex items-center gap-2.5 px-6 py-3"
             >
               <ArrowLeft size={16} />
-              <span>[ RETURN TO MAIN PAGE ]</span>
+              <span>RETURN TO MAIN PAGE</span>
             </Link>
-            <span className="text-xs text-[#A9A9A2] uppercase tracking-widest">
+            <span className="text-xs text-[var(--ink-muted)] font-bold uppercase tracking-widest">
               ESP32 FREERTOS // MIFARE 13.56MHZ // ACID VAULT
             </span>
           </div>
 
-        <div className="pt-6 flex items-center justify-center font-mono text-xs text-[#A9A9A2]">
-          <p className="font-serif italic text-xl sm:text-2xl text-white tracking-wide text-center">
-            <span className="text-amber-400 not-italic font-mono animate-pulse">_</span>
-            Anyways, cya in the next chaos<span className="text-amber-400 not-italic font-mono animate-pulse">_</span>
-          </p>
-        </div>
+          <div className="pt-4 flex items-center justify-center font-mono text-xs text-[var(--ink-muted)]">
+            <p className="font-serif italic text-xl sm:text-2xl text-[var(--ink)] tracking-wide text-center">
+              <span className="text-[var(--accent)] not-italic font-mono animate-pulse">_</span>
+              Anyways, cya in the next chaos<span className="text-[var(--accent)] not-italic font-mono animate-pulse">_</span>
+            </p>
+          </div>
         </div>
       </main>
     </div>

@@ -5,25 +5,16 @@ import Link from 'next/link';
 import { motion, useScroll, useSpring } from 'framer-motion';
 import {
   ArrowLeft,
-  ShieldCheck,
-  ShieldAlert,
-  Lock,
-  KeyRound,
-  FileCheck2,
-  FileWarning,
-  Server,
-  Database,
-  Clock,
   Terminal,
   ExternalLink,
-  CheckCircle2,
-  XCircle,
-  RefreshCw,
-  Layers,
   Fingerprint,
+  Moon,
+  Search,
+  Sun,
 } from 'lucide-react';
 import HackerText from '@/components/HackerText';
 import { triggerAura } from '@/lib/aura';
+import { getCurrentTheme, toggleThemeWithTransition, type ThemeMode } from '@/lib/theme';
 
 type SimulationModeId = 'normal_sign' | 'tamper_attack' | 'replay_attack' | 'ocsp_killswitch';
 
@@ -225,21 +216,28 @@ const AUTOPSY_NOTES = [
 export default function EGovSignatureProjectPage() {
   const [activeMode, setActiveMode] = useState<SimulationModeId>('normal_sign');
   const [wormTampered, setWormTampered] = useState<boolean>(false);
+  const [theme, setTheme] = useState<ThemeMode>('dark');
 
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, { stiffness: 120, damping: 30, restDelta: 0.001 });
 
   useEffect(() => {
-    const wasLight = document.documentElement.classList.contains('light-theme');
-    if (wasLight) {
-      document.documentElement.classList.remove('light-theme');
-    }
+    const sync = () => setTheme(getCurrentTheme());
+    const raf = requestAnimationFrame(sync);
+    window.addEventListener('theme-change', sync);
     return () => {
-      if (wasLight) {
-        document.documentElement.classList.add('light-theme');
-      }
+      cancelAnimationFrame(raf);
+      window.removeEventListener('theme-change', sync);
     };
   }, []);
+
+  const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    toggleThemeWithTransition({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    });
+  };
 
   const currentScenario = SCENARIOS[activeMode];
 
@@ -271,74 +269,81 @@ export default function EGovSignatureProjectPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#050505] text-[#F5F5F0] font-sans selection:bg-[#3B82F6] selection:text-black pb-32 relative overflow-x-hidden">
+    <div className="min-h-screen bg-transparent text-[var(--ink)] font-sans selection:bg-[var(--accent)] selection:text-white pb-32 relative z-10 overflow-x-clip">
       {/* Top Progress Bar */}
       <motion.div
         style={{ scaleX }}
-        className="fixed top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#3B82F6] via-cyan-400 to-emerald-400 origin-left z-50 shadow-[0_0_15px_#3B82F6]"
-      />
-
-      {/* Subtle Cryptographic Grid Background */}
-      <div
-        className="pointer-events-none fixed inset-0 z-0 opacity-[0.05]"
-        style={{
-          backgroundImage: `
-            linear-gradient(to right, #3B82F6 1px, transparent 1px),
-            linear-gradient(to bottom, #3B82F6 1px, transparent 1px)
-          `,
-          backgroundSize: '56px 56px',
-        }}
+        className="fixed top-0 left-0 right-0 h-[3px] bg-[var(--accent)] origin-left z-50"
       />
 
       {/* Top Navigation Bar */}
-      <nav className="border-b border-[#333330] bg-[#0A0A09]/90 backdrop-blur-md px-6 md:px-12 py-4 flex items-center justify-between sticky top-0 z-40">
+      <nav className="border-b-2 border-[var(--border-ink)] bg-[var(--surface)]/92 backdrop-blur-md px-4 sm:px-6 md:px-12 py-3.5 flex items-center justify-between gap-3 sticky top-0 z-40">
         <Link
           href="/#sec-egov"
-          className="font-mono text-sm uppercase tracking-widest text-[#D8D8D1] hover:text-[#3B82F6] transition-colors flex items-center gap-2.5"
+          className="studio-btn bg-[var(--surface-2)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white font-mono text-xs font-bold uppercase tracking-widest px-3.5 py-2 flex items-center gap-2 shrink-0"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={15} />
           <HackerText text="RETURN" />
         </Link>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-quick-jump'))}
+            className="studio-btn bg-[var(--surface-2)] font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white px-2.5 py-2 flex items-center gap-1.5 cursor-pointer"
+            aria-label="Open Quick Jump search"
+          >
+            <Search size={12} />
+            <span className="hidden sm:inline">⌘K</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleThemeToggle}
+            className="studio-btn bg-[var(--surface-2)] w-9 h-9 flex items-center justify-center text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white cursor-pointer"
+            aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+          >
+            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
+
           <a
             href="https://github.com/anphan991/e-gov-signature-project"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-xs uppercase tracking-widest text-black bg-[#3B82F6] hover:bg-[#3B82F6]/90 px-4 py-2 transition-colors font-bold flex items-center gap-2"
+            className="studio-btn peel-sticker font-mono text-[11px] sm:text-xs uppercase tracking-widest text-white bg-[var(--accent)] px-3 sm:px-4 py-2 font-bold flex items-center gap-1.5"
           >
-            <span>GITHUB_REPOSITORY</span>
+            <span>GITHUB_REPO</span>
             <ExternalLink size={13} />
           </a>
         </div>
       </nav>
 
-      <main className="max-w-[1380px] mx-auto px-6 md:px-12 pt-10 space-y-24 relative z-10">
+      <main className="max-w-[1380px] mx-auto px-4 sm:px-6 md:px-12 pt-10 space-y-20 relative z-10">
         {/* ═══════════════════════════════════════════════════════════════════════════
             ACT I: HERO & INTERACTIVE PADES CRYPTOGRAPHIC TESTBENCH
         ═══════════════════════════════════════════════════════════════════════════ */}
         <section className="space-y-8">
-          <div className="border-b border-[#333330] pb-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="studio-card p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-2.5 font-mono text-xs uppercase tracking-[0.22em] text-[#3B82F6] bg-[#3B82F6]/10 border border-[#3B82F6]/30 px-3.5 py-1.5">
+              <div className="inline-flex items-center gap-2.5 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent)] bg-[var(--accent-soft)] border-2 border-[var(--accent)] px-3.5 py-1.5">
                 <Fingerprint size={14} className="animate-pulse" />
                 <span>APPLIED CRYPTOGRAPHY // PADES-B-LT + SOFTHSM2 PKCS#11 + ZERO TRUST</span>
               </div>
-              <h1 className="font-serif text-4xl sm:text-6xl font-light text-white tracking-tight leading-[1.06]">
-                e-Gov Signature: <span className="italic text-[#3B82F6]">Zero-Trust PKI Infrastructure</span>
+              <h1 className="font-serif text-4xl sm:text-6xl font-semibold text-[var(--ink)] tracking-tight leading-[1.06]">
+                e-Gov Signature: <span className="italic text-[var(--accent)]">Zero-Trust PKI Infrastructure</span>
               </h1>
             </div>
-            <p className="text-[#A9A9A2] text-sm md:text-base max-w-xl leading-relaxed font-mono">
-              Ký số theo chuẩn <span className="text-white">PAdES (ISO 32000)</span>. Cô lập khóa bí mật ECDSA trong <span className="text-white">SoftHSM2</span>, xác thực dịch vụ bằng <span className="text-white">mTLS</span>, đóng dấu thời gian <span className="text-white">RFC 3161</span> và chống sửa đổi lịch sử bằng chuỗi băm <span className="text-white">WORM</span>.
+            <p className="text-[var(--ink-muted)] text-sm md:text-base max-w-xl leading-relaxed font-mono">
+              Ký số theo chuẩn <span className="text-[var(--ink)] font-bold">PAdES (ISO 32000)</span>. Cô lập khóa bí mật ECDSA trong <span className="text-[var(--ink)] font-bold">SoftHSM2</span>, xác thực dịch vụ bằng <span className="text-[var(--ink)] font-bold">mTLS</span>, đóng dấu thời gian <span className="text-[var(--ink)] font-bold">RFC 3161</span> và chống sửa đổi lịch sử bằng chuỗi băm <span className="text-[var(--ink)] font-bold">WORM</span>.
             </p>
           </div>
 
           {/* Scenario Selector Bar */}
           <div className="space-y-3">
-            <div className="font-mono text-sm uppercase tracking-widest text-[#A9A9A2]">
-              KỊCH BẢN:
+            <div className="font-mono text-xs font-bold uppercase tracking-[0.18em] text-[var(--ink-muted)]">
+              CHỌN KỊCH BẢN MÔ PHỎNG:
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 font-mono text-sm">
               {(Object.keys(SCENARIOS) as SimulationModeId[]).map((modeKey) => {
                 const item = SCENARIOS[modeKey];
                 const isSelected = activeMode === modeKey;
@@ -347,28 +352,31 @@ export default function EGovSignatureProjectPage() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveMode(modeKey)}
-                    className={`p-4 border text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                    className={`p-4 border-2 border-[var(--border-ink)] text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
                       isSelected
-                        ? 'border-[#3B82F6] bg-[#0D1524] text-white shadow-[0_0_20px_rgba(59,130,246,0.15)]'
-                        : 'border-[#262624] bg-[#0A0A09] text-[#A9A9A2] hover:border-[#3B82F6]/50 hover:text-white'
+                        ? 'bg-[var(--ink)] text-[var(--bg)] shadow-[5px_5px_0_var(--shadow-color)] -translate-y-0.5'
+                        : 'bg-[var(--surface)] text-[var(--ink)] shadow-[3px_3px_0_var(--shadow-ink)] hover:-translate-y-0.5'
                     }`}
                   >
-                    <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center justify-between gap-2 w-full">
                       <span
-                        className="text-xs font-bold px-2.5 py-0.5 border"
+                        className="text-[10px] font-bold px-2 py-0.5 border bg-[#0d1018]"
                         style={{
                           borderColor: item.accentColor,
                           color: item.accentColor,
-                          backgroundColor: `${item.accentColor}15`,
                         }}
                       >
                         {item.httpStatus}
                       </span>
-                      <span className="text-xs text-[#A9A9A2]">{item.verdict}</span>
+                      <span
+                        className={`text-[10px] font-bold ${
+                          isSelected ? 'text-[var(--accent-lime)]' : 'text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {item.verdict}
+                      </span>
                     </div>
-                    <div className="font-bold text-sm sm:text-base text-white leading-snug">
-                      {item.title}
-                    </div>
+                    <div className="font-bold text-sm leading-snug">{item.title}</div>
                   </button>
                 );
               })}
@@ -378,88 +386,91 @@ export default function EGovSignatureProjectPage() {
           {/* Main Interactive Inspection Console */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 font-mono">
             {/* Left 7 Cols: Document & Cryptographic Telemetry */}
-            <div className="lg:col-span-7 border border-[#333330] bg-[#080808] p-6 space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222220] pb-4">
+            <div className="lg:col-span-7 studio-card p-6 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--border-subtle)] pb-4">
                 <div>
-                  <span className="text-xs text-[#3B82F6] uppercase tracking-widest block">
+                  <span className="text-xs font-bold text-[var(--accent)] uppercase tracking-widest block">
                     {currentScenario.badge}
                   </span>
-                  <h2 className="text-lg sm:text-xl font-bold text-white mt-1">
+                  <h2 className="text-lg sm:text-xl font-bold text-[var(--ink)] mt-1">
                     {currentScenario.title}
                   </h2>
                 </div>
                 <span
-                  className="text-sm font-bold px-3.5 py-1 border"
-                  style={{
-                    borderColor: currentScenario.accentColor,
-                    color: currentScenario.accentColor,
-                    backgroundColor: `${currentScenario.accentColor}15`,
-                  }}
+                  className="text-xs font-bold px-3 py-1 border-2 border-[var(--border-ink)] bg-[#0d1018]"
+                  style={{ color: currentScenario.accentColor }}
                 >
                   {currentScenario.verdict}
                 </span>
               </div>
 
-              <p className="text-sm sm:text-base text-[#D8D8D1] font-sans leading-relaxed">
+              <p className="text-sm sm:text-base text-[var(--ink-2)] font-sans leading-relaxed">
                 {currentScenario.summary}
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                <div className="border border-[#222220] bg-[#0B0B0B] p-4 space-y-1.5">
-                  <div className="text-xs text-[#A9A9A2] uppercase">PDF /ByteRange Layout</div>
-                  <div className="text-white font-bold break-all">{currentScenario.byteRangePreview}</div>
+                <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-4 space-y-1.5">
+                  <div className="text-[11px] font-bold text-[var(--ink-muted)] uppercase">PDF /ByteRange Layout</div>
+                  <div className="text-[var(--ink)] font-bold break-all text-xs sm:text-sm">
+                    {currentScenario.byteRangePreview}
+                  </div>
                 </div>
-                <div className="border border-[#222220] bg-[#0B0B0B] p-4 space-y-1.5">
-                  <div className="text-xs text-[#A9A9A2] uppercase">HSM PKCS#11 Operation</div>
-                  <div className="text-[#3B82F6] font-bold">{currentScenario.hsmAction}</div>
+                <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-4 space-y-1.5">
+                  <div className="text-[11px] font-bold text-[var(--ink-muted)] uppercase">HSM PKCS#11 Operation</div>
+                  <div className="text-[var(--accent)] font-bold text-xs sm:text-sm">
+                    {currentScenario.hsmAction}
+                  </div>
                 </div>
-                <div className="border border-[#222220] bg-[#0B0B0B] p-4 space-y-1.5">
-                  <div className="text-xs text-[#A9A9A2] uppercase">RFC 3161 Timestamp (TSA)</div>
-                  <div className="text-white font-bold">{currentScenario.tsaStatus}</div>
+                <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-4 space-y-1.5">
+                  <div className="text-[11px] font-bold text-[var(--ink-muted)] uppercase">RFC 3161 Timestamp (TSA)</div>
+                  <div className="text-[var(--ink)] font-bold text-xs sm:text-sm">
+                    {currentScenario.tsaStatus}
+                  </div>
                 </div>
-                <div className="border border-[#222220] bg-[#0B0B0B] p-4 space-y-1.5">
-                  <div className="text-xs text-[#A9A9A2] uppercase">OCSP Status (RFC 6960)</div>
-                  <div
-                    className="font-bold"
-                    style={{ color: currentScenario.accentColor }}
-                  >
+                <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-4 space-y-1.5">
+                  <div className="text-[11px] font-bold text-[var(--ink-muted)] uppercase">OCSP Status (RFC 6960)</div>
+                  <div className="text-xs sm:text-sm font-bold text-[var(--ink)]">
                     {currentScenario.ocspStatus}
                   </div>
                 </div>
               </div>
 
-              <div className="border border-[#222220] bg-[#050505] p-4 text-sm space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-[#A9A9A2] uppercase">
+              <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-4 text-sm space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[var(--ink-muted)] uppercase">
                   <span>Document SHA-256 Digest</span>
-                  <span>{currentScenario.wormBlockStatus}</span>
+                  <span className="text-[var(--ink)]">{currentScenario.wormBlockStatus}</span>
                 </div>
-                <div className="text-[#3B82F6] font-mono break-all text-sm">
+                <div className="text-[var(--accent)] font-bold font-mono break-all text-xs sm:text-sm">
                   {currentScenario.sha256Digest}
                 </div>
               </div>
             </div>
 
-            {/* Right 5 Cols: Live Audit & Service Trace Terminal */}
-            <div className="lg:col-span-5 border border-[#333330] bg-[#050505] flex flex-col justify-between">
-              <div>
-                <div className="px-5 py-3.5 border-b border-[#222220] bg-[#0A0A0A] flex items-center justify-between text-sm">
-                  <span className="text-[#A9A9A2] flex items-center gap-2">
-                    <Terminal size={15} className="text-[#3B82F6]" />
-                    <span>SERVICE_TRACE // {currentScenario.httpStatus}</span>
+            {/* Right 5 Cols: Live Audit & Service Trace CRT Console Bezel */}
+            <div className="lg:col-span-5 border-2 border-[var(--border-ink)] bg-[#0a0c12] text-[#e6edf7] shadow-[6px_6px_0_var(--shadow-color)] flex flex-col justify-between relative overflow-hidden">
+              <div className="crt-scanlines absolute inset-0 pointer-events-none opacity-30" />
+              <div className="relative z-10">
+                <div className="px-5 py-3.5 border-b border-[#252b3d] bg-[#121624] flex items-center justify-between text-xs sm:text-sm">
+                  <span className="text-[#c9d2e8] font-bold flex items-center gap-2">
+                    <Terminal size={15} className="text-[#7c5cff]" />
+                    <span>SERVICE_TRACE {'//'} {currentScenario.httpStatus}</span>
                   </span>
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: currentScenario.accentColor }} />
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{ backgroundColor: currentScenario.accentColor }}
+                  />
                 </div>
 
-                <div className="p-5 space-y-3.5 text-sm">
-                  <div className="p-3.5 bg-[#0B0B0B] border border-[#1E1E1C] text-[#A9A9A2] break-all">
-                    <span className="text-[#3B82F6] mr-2">$</span>
+                <div className="p-5 space-y-4 text-xs sm:text-sm">
+                  <div className="p-3.5 bg-[#06080d] border border-[#252b3d] text-[#9aa5c4] break-all">
+                    <span className="text-[#4ade80] font-bold mr-2">$</span>
                     <span className="text-white">{currentScenario.command}</span>
                   </div>
 
-                  <div className="space-y-2.5 pt-2">
+                  <div className="space-y-2.5 pt-1">
                     {currentScenario.terminalLogs.map((line, idx) => (
-                      <div key={idx} className="text-[#D8D8D1] leading-relaxed flex items-start gap-2">
-                        <span className="text-[#3B82F6] select-none">›</span>
+                      <div key={idx} className="text-[#dce3f5] leading-relaxed flex items-start gap-2">
+                        <span className="text-[#7c5cff] font-bold select-none">›</span>
                         <span className="break-words">{line}</span>
                       </div>
                     ))}
@@ -467,9 +478,9 @@ export default function EGovSignatureProjectPage() {
                 </div>
               </div>
 
-              <div className="px-5 py-3 border-t border-[#1E1E1C] bg-[#090909] text-xs text-[#A9A9A2] flex items-center justify-between">
+              <div className="relative z-10 px-5 py-3 border-t border-[#252b3d] bg-[#10131e] text-[11px] text-[#9aa5c4] flex items-center justify-between">
                 <span>NIST SP 800-207 Zero Trust Boundary</span>
-                <span className="text-[#3B82F6]">mTLS Enforced</span>
+                <span className="text-[#4ade80] font-bold">mTLS Enforced</span>
               </div>
             </div>
           </div>
@@ -479,16 +490,16 @@ export default function EGovSignatureProjectPage() {
             ACT II: 5-ZONE DEFENSE-IN-DEPTH DOCKER ARCHITECTURE
         ═══════════════════════════════════════════════════════════════════════════ */}
         <section className="space-y-6">
-          <div className="border-b border-[#333330] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="border-b-2 border-[var(--border-ink)] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div className="font-mono text-sm uppercase tracking-widest text-[#3B82F6]">
+              <div className="font-mono text-xs font-bold uppercase tracking-widest text-[var(--accent)]">
                 ARCHITECTURE // LEAST PRIVILEGE NETWORK SEGMENTATION
               </div>
-              <h2 className="font-serif text-3xl sm:text-4xl font-light text-white mt-1">
+              <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[var(--ink)] mt-1">
                 Defense-in-Depth Zones
               </h2>
             </div>
-            <span className="font-mono text-sm text-[#A9A9A2]">
+            <span className="font-mono text-xs text-[var(--ink-muted)] font-semibold">
               docker-compose.yml • internal: true bridge isolation
             </span>
           </div>
@@ -497,18 +508,23 @@ export default function EGovSignatureProjectPage() {
             {SECURITY_ZONES.map((zone) => (
               <div
                 key={zone.id}
-                className="border border-[#262624] bg-[#080808] hover:border-[#3B82F6] p-5 flex flex-col justify-between transition-colors space-y-4"
+                className="studio-card studio-card-interactive p-5 flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="px-2.5 py-0.5 border" style={{ borderColor: zone.accent, color: zone.accent }}>
+                    <span
+                      className="px-2.5 py-0.5 border font-bold bg-[#0d1018]"
+                      style={{ borderColor: zone.accent, color: zone.accent }}
+                    >
                       {zone.network}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-white pt-1">{zone.name}</h3>
-                  <div className="text-xs sm:text-sm text-[#3B82F6] leading-snug">{zone.services}</div>
+                  <h3 className="text-base font-bold text-[var(--ink)] pt-1">{zone.name}</h3>
+                  <div className="text-xs sm:text-sm font-bold text-[var(--accent)] leading-snug">
+                    {zone.services}
+                  </div>
                 </div>
-                <p className="text-sm text-[#A9A9A2] font-sans leading-relaxed border-t border-[#1A1A18] pt-3">
+                <p className="text-sm text-[var(--ink-muted)] font-sans leading-relaxed border-t border-[var(--border-subtle)] pt-3">
                   {zone.policy}
                 </p>
               </div>
@@ -520,12 +536,12 @@ export default function EGovSignatureProjectPage() {
             ACT III: WORM HASH-CHAIN SIMULATOR & CRYPTOGRAPHIC AUTOPSIES
         ═══════════════════════════════════════════════════════════════════════════ */}
         <section className="space-y-8">
-          <div className="border-b border-[#333330] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="border-b-2 border-[var(--border-ink)] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <div className="font-mono text-sm uppercase tracking-widest text-[#3B82F6]">
+              <div className="font-mono text-xs font-bold uppercase tracking-widest text-[var(--accent)]">
                 IMMUTABLE LEDGER // WRITE-ONCE-READ-MANY (WORM)
               </div>
-              <h2 className="font-serif text-3xl sm:text-4xl font-light text-white mt-1">
+              <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[var(--ink)] mt-1">
                 Audit log
               </h2>
             </div>
@@ -543,13 +559,13 @@ export default function EGovSignatureProjectPage() {
                   next ? '💀' : '✅'
                 );
               }}
-              className={`font-mono text-sm uppercase tracking-wider px-5 py-2.5 border transition-all cursor-pointer font-bold ${
+              className={`studio-btn peel-sticker font-mono text-xs sm:text-sm uppercase tracking-wider px-5 py-2.5 cursor-pointer font-bold ${
                 wormTampered
-                  ? 'border-emerald-400 bg-emerald-400/10 text-emerald-300'
-                  : 'border-red-500 bg-red-500/10 text-red-400 hover:bg-red-500/20'
+                  ? 'bg-[var(--accent-lime)] text-[#0e0e11]'
+                  : 'bg-[#ef4444] text-white'
               }`}
             >
-              {wormTampered ? '[ KHÔI PHỤC SỔ CÁI WORM GỐC ]' : '[ THỬ SỬA TRÁI PHÉP BLOCK #0041 ]'}
+              {wormTampered ? 'KHÔI PHỤC SỔ CÁI WORM GỐC' : 'THỬ SỬA TRÁI PHÉP BLOCK #0041'}
             </button>
           </div>
 
@@ -558,33 +574,37 @@ export default function EGovSignatureProjectPage() {
             {wormBlocks.map((b) => (
               <div
                 key={b.index}
-                className={`p-5 border transition-all space-y-3 ${
+                className={`p-5 border-2 transition-all space-y-3 ${
                   b.valid
-                    ? 'border-[#262624] bg-[#090909]'
-                    : 'border-red-500 bg-[#180808] shadow-[0_0_25px_rgba(239,68,68,0.15)]'
+                    ? 'studio-card'
+                    : 'border-[#ef4444] bg-[#fee2e2] dark:bg-[#230b0f] shadow-[5px_5px_0_#ef4444]'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-white text-base">{b.index}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--ink)] text-base">{b.index}</span>
                   <span
-                    className={`text-xs px-2.5 py-0.5 border font-bold ${
+                    className={`text-[10px] px-2.5 py-0.5 border font-bold ${
                       b.valid
-                        ? 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10'
-                        : 'border-red-500 text-red-400 bg-red-500/20'
+                        ? 'border-[#15803d] text-[#15803d] bg-[#dcfce7] dark:border-[#4ade80] dark:text-[#4ade80] dark:bg-[#0c2617]'
+                        : 'border-[#ef4444] text-white bg-[#dc2626]'
                     }`}
                   >
                     {b.valid ? 'CHAIN_INTACT' : 'BROKEN_LINK // MAC_FAIL'}
                   </span>
                 </div>
                 <div className="space-y-1.5 text-xs sm:text-sm">
-                  <div className="text-[#A9A9A2]">
-                    Signer: <span className="text-white">{b.signer}</span> | Doc: <span className="text-white">{b.docHash}</span>
+                  <div className="text-[var(--ink-muted)]">
+                    Signer: <span className="text-[var(--ink)] font-bold">{b.signer}</span> | Doc:{' '}
+                    <span className="text-[var(--ink)] font-bold">{b.docHash}</span>
                   </div>
-                  <div className="text-[#A9A9A2] truncate">
-                    prevHash: <span className="text-[#D8D8D1]">{b.prevHash}</span>
+                  <div className="text-[var(--ink-muted)] truncate">
+                    prevHash: <span className="text-[var(--ink-2)]">{b.prevHash}</span>
                   </div>
-                  <div className="text-[#A9A9A2] truncate">
-                    entryHash: <span className={b.valid ? 'text-[#3B82F6]' : 'text-red-400'}>{b.entryHash}</span>
+                  <div className="text-[var(--ink-muted)] truncate">
+                    entryHash:{' '}
+                    <span className={b.valid ? 'text-[var(--accent)] font-bold' : 'text-[#dc2626] dark:text-[#f87171] font-bold'}>
+                      {b.entryHash}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -594,14 +614,16 @@ export default function EGovSignatureProjectPage() {
           {/* 4 Engineering Autopsies */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 font-mono">
             {AUTOPSY_NOTES.map((item) => (
-              <div key={item.code} className="border border-[#262624] bg-[#080808] p-6 space-y-3.5">
-                <div className="text-sm text-[#3B82F6] font-bold">{item.code}</div>
-                <h3 className="text-lg font-bold text-white">{item.title}</h3>
-                <p className="text-sm text-[#A9A9A2] font-sans leading-relaxed">
-                  <strong className="text-[#D8D8D1]">Vấn đề:</strong> {item.issue}
+              <div key={item.code} className="studio-card studio-card-interactive p-6 space-y-3.5">
+                <div className="text-xs text-[var(--accent)] font-bold uppercase tracking-wider">
+                  {item.code}
+                </div>
+                <h3 className="text-lg font-bold text-[var(--ink)]">{item.title}</h3>
+                <p className="text-sm text-[var(--ink-muted)] font-sans leading-relaxed">
+                  <strong className="text-[var(--ink)]">Vấn đề:</strong> {item.issue}
                 </p>
-                <p className="text-sm text-[#D8D8D1] font-sans leading-relaxed border-t border-[#1C1C1A] pt-3">
-                  <strong className="text-[#3B82F6]">Giải pháp:</strong> {item.fix}
+                <p className="text-sm text-[var(--ink-2)] font-sans leading-relaxed border-t border-[var(--border-subtle)] pt-3">
+                  <strong className="text-[var(--accent)]">Giải pháp:</strong> {item.fix}
                 </p>
               </div>
             ))}
@@ -609,31 +631,31 @@ export default function EGovSignatureProjectPage() {
         </section>
 
         {/* Bottom Return & Repository Footer */}
-        <div className="pt-8 border-t border-[#333330] space-y-8">
+        <div className="pt-8 border-t-2 border-[var(--border-ink)] space-y-8">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-sm">
             <Link
               href="/#sec-egov"
-              className="uppercase tracking-widest text-[#D8D8D1] hover:text-[#3B82F6] transition-colors inline-flex items-center gap-2.5 border border-[#333330] hover:border-[#3B82F6] px-6 py-3"
+              className="studio-btn bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white uppercase tracking-widest inline-flex items-center gap-2.5 px-6 py-3 font-bold"
             >
               <ArrowLeft size={16} />
-              <span>[ RETURN TO MAIN PAGE ]</span>
+              <span>RETURN TO MAIN PAGE</span>
             </Link>
 
             <a
               href="https://github.com/anphan991/e-gov-signature-project"
               target="_blank"
               rel="noopener noreferrer"
-              className="uppercase tracking-widest text-black bg-[#3B82F6] hover:bg-[#3B82F6]/90 transition-colors inline-flex items-center gap-2.5 px-6 py-3 font-bold"
+              className="studio-btn peel-sticker uppercase tracking-widest text-white bg-[var(--accent)] inline-flex items-center gap-2.5 px-6 py-3 font-bold"
             >
               <span>VIEW SOURCE ON GITHUB</span>
               <ExternalLink size={16} />
             </a>
           </div>
 
-          <div className="pt-6 flex items-center justify-center font-mono text-xs text-[#A9A9A2]">
-            <p className="font-serif italic text-xl sm:text-2xl text-white tracking-wide text-center">
-              <span className="text-[#3B82F6] not-italic font-mono animate-pulse">_</span>
-              Anyways, cya in the next chaos<span className="text-[#3B82F6] not-italic font-mono animate-pulse">_</span>
+          <div className="pt-4 flex items-center justify-center font-mono text-xs text-[var(--ink-muted)]">
+            <p className="font-serif italic text-xl sm:text-2xl text-[var(--ink)] tracking-wide text-center">
+              <span className="text-[var(--accent)] not-italic font-mono animate-pulse">_</span>
+              Anyways, cya in the next chaos<span className="text-[var(--accent)] not-italic font-mono animate-pulse">_</span>
             </p>
           </div>
         </div>

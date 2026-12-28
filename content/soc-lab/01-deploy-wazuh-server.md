@@ -1,4 +1,9 @@
-# Phần 1: Triển khai Wazuh server
+---
+title: "Phần 1: Triển khai Wazuh Server"
+date: "2026-08-18"
+description: "Provisioning Ubuntu Server trên VMware Workstation, cấu hình SSH và triển khai Wazuh SIEM core bằng quick-start script."
+tags: ["Wazuh", "SIEM", "Ubuntu", "SOC Lab"]
+---
 
 Tài liệu này ghi chép lại các bước setup ban đầu cho Wazuh server, thành phần core trong môi trường home SOC lab này. Server được host local thông qua VMware Workstation.
 

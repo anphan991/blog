@@ -13,10 +13,11 @@ export default function TiltCard({
   children,
   className = '',
   dataCursor,
-  maxTilt = 4.2,
+  maxTilt = 4,
 }: TiltCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const rectRef = useRef<DOMRect | null>(null);
+  const disabledRef = useRef(false);
   const stateRef = useRef({
     hovered: false,
     targetRx: 0,
@@ -27,7 +28,17 @@ export default function TiltCard({
     running: false,
   });
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    disabledRef.current =
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      window.matchMedia('(pointer: coarse)').matches;
+    const st = stateRef.current;
+    return () => cancelAnimationFrame(st.rafId);
+  }, []);
+
   const startLoop = useCallback(() => {
+    if (disabledRef.current) return;
     const st = stateRef.current;
     if (st.running) return;
     st.running = true;
@@ -45,12 +56,10 @@ export default function TiltCard({
       el.style.transform = `perspective(1100px) rotateX(${st.currRx.toFixed(2)}deg) rotateY(${st.currRy.toFixed(2)}deg) translateZ(0)`;
 
       const settled =
-        !st.hovered &&
-        Math.abs(st.currRx) < 0.03 &&
-        Math.abs(st.currRy) < 0.03;
+        !st.hovered && Math.abs(st.currRx) < 0.03 && Math.abs(st.currRy) < 0.03;
 
       if (settled) {
-        el.style.transform = 'perspective(1100px) rotateX(0deg) rotateY(0deg) translateZ(0)';
+        el.style.transform = '';
         st.running = false;
         return;
       }
@@ -61,14 +70,8 @@ export default function TiltCard({
     st.rafId = requestAnimationFrame(step);
   }, []);
 
-  useEffect(() => {
-    const st = stateRef.current;
-    return () => {
-      cancelAnimationFrame(st.rafId);
-    };
-  }, []);
-
   const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (disabledRef.current) return;
     const el = e.currentTarget;
     rectRef.current = el.getBoundingClientRect();
     stateRef.current.hovered = true;
@@ -77,6 +80,7 @@ export default function TiltCard({
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (disabledRef.current) return;
     const el = cardRef.current;
     if (!el) return;
     const rect = rectRef.current || el.getBoundingClientRect();
@@ -84,8 +88,8 @@ export default function TiltCard({
 
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
-    const nx = (px / (rect.width || 1)) * 2 - 1; // -1 .. 1
-    const ny = (py / (rect.height || 1)) * 2 - 1; // -1 .. 1
+    const nx = (px / (rect.width || 1)) * 2 - 1;
+    const ny = (py / (rect.height || 1)) * 2 - 1;
 
     stateRef.current.targetRy = nx * maxTilt;
     stateRef.current.targetRx = -ny * maxTilt;
@@ -101,9 +105,7 @@ export default function TiltCard({
     stateRef.current.targetRx = 0;
     stateRef.current.targetRy = 0;
     rectRef.current = null;
-    if (el) {
-      el.style.setProperty('--spot-opacity', '0');
-    }
+    if (el) el.style.setProperty('--spot-opacity', '0');
     startLoop();
   };
 
@@ -125,11 +127,7 @@ export default function TiltCard({
       className={`tilt-spotlight-card relative w-full ${className}`}
     >
       <div className="w-full h-full relative z-10">{children}</div>
-
-      {/* Proximity Spotlight Border (Only illuminates border near cursor) */}
       <div className="tilt-spotlight-border" aria-hidden="true" />
-
-      {/* Subtle Chromatic / Holographic Surface Glare */}
       <div className="tilt-chromatic-glare" aria-hidden="true" />
     </div>
   );

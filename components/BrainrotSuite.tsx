@@ -1,7 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  ArrowUp,
+  BookOpen,
+  Gamepad2,
+  RotateCw,
+  Sparkles,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
 
 interface AuraEvent {
   id: number;
@@ -24,8 +35,8 @@ type BrainrotChannel = 'subway' | 'flappy' | 'crush' | 'gacha' | 'dvd';
 
 const PAGE_TLDR: Record<string, { title: string; text: string }> = {
   '/': {
-    title: 'TL;DR Homepage (5s)',
-    text: 'There are a few interactive features and Easter eggs hidden throughout the site, but I will not spoil them here.',
+    title: 'TL;DR',
+    text: 'Scroll around, click things, expect chaos.',
   },
   '/projects/e-gov': {
     title: 'TL;DR e-Gov Signature (5s)',
@@ -33,34 +44,70 @@ const PAGE_TLDR: Record<string, { title: string; text: string }> = {
   },
   '/projects/rfid': {
     title: 'TL;DR RFID Vault (5s)',
-    text: 'Dual-core ESP32 FreeRTOS attendance terminal. Reads UIDs in <12ms with a 15-second anti-passback cooldown.',
+    text: 'Dual-core ESP32 FreeRTOS attendance terminal. Reads UIDs in 0.08s via RAM cache with FastAPI asyncio.Lock() ACID concurrency protection.',
   },
   '/projects/fallguard': {
     title: 'TL;DR FallGuard (5s)',
-    text: 'Privacy-first YOLOv8 + mmWave Radar fall detection for seniors living alone. Fires instant Telegram alerts without leaking raw camera footage.',
+    text: 'Privacy-first YOLOv8m-Pose + 24GHz mmWave Radar fall detection for seniors living alone. Fires instant Telegram alerts over Tailscale VPN without exposing cameras publicly.',
   },
   '/soc-lab/05-recon-web-waf-wazuh': {
     title: 'TL;DR Wazuh Kill Chain Lab (5s)',
-    text: 'Full attack-to-detection lab: Nmap recon -> DVWA command injection -> 91-byte CSV exfiltration, caught red-handed by Suricata IDS, ModSecurity WAF, and Wazuh SIEM.',
+    text: 'Full attack-to-detection lab: Nmap recon -> DVWA command injection -> CSV exfiltration, caught red-handed by Suricata IDS, ModSecurity WAF, and Wazuh SIEM.',
   },
 };
 
-export function triggerAura(delta: number, reason: string, emoji = '⚡') {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent('aura-change', {
-        detail: { delta, reason, emoji },
-      })
-    );
+const BG_STARS = Array.from({ length: 28 }, (_, i) => ({
+  xFrac: ((i * 37 + 13) % 97) / 100,
+  yFrac: ((i * 53 + 29) % 89) / 100,
+  r: (i % 3) + 1,
+  phase: i * 0.7,
+}));
+
+function readInitialAura(): number {
+  if (typeof window === 'undefined') return 1000;
+  try {
+    const saved = sessionStorage.getItem('ka_aura_points');
+    if (saved !== null) {
+      const parsed = parseInt(saved, 10);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+  } catch {
+    // ignore storage errors
   }
+  return 1000;
 }
+
+function getRankProgress(aura: number): { label: string; pct: number; nextLabel: string } {
+  if (aura >= 10000) {
+    return { label: 'SIGMA ARCH GOD 🗿', pct: 100, nextLabel: 'MAX TIER' };
+  }
+  if (aura >= 2500) {
+    return {
+      label: 'ELITE HACKERMAN 💻',
+      pct: Math.round(((aura - 2500) / 7500) * 100),
+      nextLabel: '10,000 SIGMA',
+    };
+  }
+  if (aura >= 0) {
+    return {
+      label: 'CHILL PENGUIN 🐧',
+      pct: Math.round((aura / 2500) * 100),
+      nextLabel: '2,500 ELITE',
+    };
+  }
+  if (aura > -5000) {
+    return { label: 'SUSPICIOUS IP 👀', pct: 15, nextLabel: '0 CHILL' };
+  }
+  return { label: 'COOKED // WANTED 🚨', pct: 5, nextLabel: 'REBOOT...' };
+}
+
+const SPRING_SNAP = { type: 'spring' as const, stiffness: 440, damping: 30, mass: 0.85 };
 
 export default function BrainrotSuite() {
   const pathname = usePathname();
-  const router = useRouter();
+  const reduceMotion = useReducedMotion();
 
-  const [aura, setAura] = useState<number>(1000);
-  // Aura Dynamic Island (headbar notifications with combo merging)
+  const [aura, setAura] = useState<number>(readInitialAura);
   const [island, setIsland] = useState<IslandState>({
     active: false,
     delta: 0,
@@ -70,71 +117,72 @@ export default function BrainrotSuite() {
     key: 0,
   });
   const [auraLog, setAuraLog] = useState<AuraEvent[]>([]);
-  const [islandOpen, setIslandOpen] = useState<boolean>(false);
+  const [islandOpen, setIslandOpen] = useState(false);
   const islandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastEventRef = useRef<{ t: number; sign: number }>({ t: 0, sign: 0 });
   const auraNumDomRef = useRef<HTMLSpanElement | null>(null);
   const displayedAuraRef = useRef<number>(1000);
-  const [brainrotOpen, setBrainrotOpen] = useState<boolean>(false);
-  const [isLargePip, setIsLargePip] = useState<boolean>(false);
+
+  const [brainrotOpen, setBrainrotOpen] = useState(false);
+  const [isLargePip, setIsLargePip] = useState(false);
   const [channel, setChannel] = useState<BrainrotChannel>('subway');
-  const [showTldr, setShowTldr] = useState<boolean>(false);
-  const [hudExpanded, setHudExpanded] = useState<boolean>(false);
 
-  // Page-wide visual mutators
-  const [australianMode, setAustralianMode] = useState<boolean>(false);
-  const [raveMode, setRaveMode] = useState<boolean>(false);
+  // Path-scoped TL;DR state
+  const [tldrPath, setTldrPath] = useState<string | null>(null);
+  const showTldr = tldrPath === pathname;
+  const setShowTldr = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setTldrPath((prev) => {
+        const cur = prev === pathname;
+        const val = typeof next === 'function' ? next(cur) : next;
+        return val ? pathname : null;
+      });
+    },
+    [pathname]
+  );
 
-  // Custom Right-Click Context Menu
-  const [ctxMenu, setCtxMenu] = useState<{ visible: boolean; x: number; y: number }>({
-    visible: false,
-    x: 0,
-    y: 0,
-  });
+  const [hudExpanded, setHudExpanded] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const [australianMode, setAustralianMode] = useState(false);
+  const [raveMode, setRaveMode] = useState(false);
 
-  // 01. Subway Runner controls (score updated via DOM ref to avoid React re-renders!)
-  const [runnerSpeedMult, setRunnerSpeedMult] = useState<number>(1);
-  const runnerLaneRef = useRef<number>(1);
-  const runnerSpeedRef = useRef<number>(1);
-  const runnerScoreValRef = useRef<number>(0);
+  // GPU Scroll Ring ref (zero re-render on scroll!)
+  const scrollRingRef = useRef<SVGCircleElement | null>(null);
+  const hudRootRef = useRef<HTMLDivElement | null>(null);
+
+  // Mini-game controls
+  const [runnerSpeedMult, setRunnerSpeedMult] = useState(1);
+  const runnerLaneRef = useRef(1);
+  const runnerSpeedRef = useRef(1);
+  const runnerScoreValRef = useRef(0);
   const runnerScoreDomRef = useRef<HTMLSpanElement | null>(null);
-  const [autoPilot, setAutoPilot] = useState<boolean>(true);
-  const autoPilotRef = useRef<boolean>(true);
+  const [autoPilot, setAutoPilot] = useState(true);
+  const autoPilotRef = useRef(true);
 
-  // 02. Flappy Meme controls (score updated via DOM ref)
-  const [flappyBot, setFlappyBot] = useState<boolean>(true);
-  const flappyBotRef = useRef<boolean>(true);
-  const [flappySkin, setFlappySkin] = useState<string>('🐧');
-  const flappySkinRef = useRef<string>('🐧');
-  const flappyScoreValRef = useRef<number>(0);
+  const [flappyBot, setFlappyBot] = useState(true);
+  const flappyBotRef = useRef(true);
+  const [flappySkin, setFlappySkin] = useState('🐧');
+  const flappySkinRef = useRef('🐧');
+  const flappyScoreValRef = useRef(0);
   const flappyScoreDomRef = useRef<HTMLSpanElement | null>(null);
-  const flappyJumpTriggerRef = useRef<boolean>(false);
+  const flappyJumpTriggerRef = useRef(false);
 
-  // 03. Hydraulic Press / Particle Vortex triggers
-  const crushTriggerRef = useRef<boolean>(false);
-  const spawnBlocksTriggerRef = useRef<boolean>(false);
+  const crushTriggerRef = useRef(false);
+  const spawnBlocksTriggerRef = useRef(false);
 
-  // 04. Gacha Slot Machine state
-  const [slots, setSlots] = useState<string[]>(['🗿', '7️⃣', '🐧']);
-  const [isSpinning, setIsSpinning] = useState<boolean>(false);
-  const [gachaMsg, setGachaMsg] = useState<string>('Bet your Aura to spin the reels!');
+  const [slots, setSlots] = useState<string[]>(['🐧', '7️⃣', '🐮']);
+  const [isSpinning, setIsSpinning] = useState(false);
+  const [gachaMsg, setGachaMsg] = useState('Spin reels to wager Aura!');
 
-  // 05. Multi-DVD state (corner hits updated via DOM ref)
-  const [dvdCount, setDvdCount] = useState<number>(3);
-  const dvdCountRef = useRef<number>(3);
-  const cornerHitsValRef = useRef<number>(0);
+  const [dvdCount, setDvdCount] = useState(3);
+  const dvdCountRef = useRef(3);
+  const cornerHitsValRef = useRef(0);
   const cornerHitsDomRef = useRef<HTMLSpanElement | null>(null);
 
-  // Zero-rerender GPU Drag state for PiP window
+  // Viewport-clamped GPU Drag state for PiP Arcade window
   const pipWindowRef = useRef<HTMLDivElement | null>(null);
   const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const dragStartRef = useRef<{
-    active: boolean;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-  }>({
+  const dragStartRef = useRef({
     active: false,
     startX: 0,
     startY: 0,
@@ -150,11 +198,12 @@ export default function BrainrotSuite() {
       const next = prev + delta;
       try {
         sessionStorage.setItem('ka_aura_points', String(next));
-      } catch {}
+      } catch {
+        // ignore storage errors
+      }
       return next;
     });
 
-    // Merge rapid same-sign events into a single combo instead of stacking popups
     const now = Date.now();
     const sign = delta >= 0 ? 1 : -1;
     const merge = now - lastEventRef.current.t < 2200 && lastEventRef.current.sign === sign;
@@ -167,11 +216,10 @@ export default function BrainrotSuite() {
     );
 
     const d = new Date();
-    const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(
-      2,
-      '0'
-    )}:${String(d.getSeconds()).padStart(2, '0')}`;
-    setAuraLog((prev) => [{ id: now + Math.random(), delta, reason, emoji, time }, ...prev].slice(0, 6));
+    const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+    setAuraLog((prev) =>
+      [{ id: now + Math.random(), delta, reason, emoji, time }, ...prev].slice(0, 7)
+    );
 
     if (islandTimerRef.current) clearTimeout(islandTimerRef.current);
     islandTimerRef.current = setTimeout(() => {
@@ -179,7 +227,7 @@ export default function BrainrotSuite() {
     }, 3000);
   }, []);
 
-  // Rolling odometer for the Aura number (DOM-only, zero re-renders)
+  // Rolling odometer for Aura number
   useEffect(() => {
     const el = auraNumDomRef.current;
     if (!el) {
@@ -194,7 +242,7 @@ export default function BrainrotSuite() {
     }
     let raf = 0;
     const start = performance.now();
-    const dur = 650;
+    const dur = 540;
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / dur);
       const eased = 1 - Math.pow(1 - t, 3);
@@ -213,13 +261,42 @@ export default function BrainrotSuite() {
     };
   }, []);
 
-  // Load saved Aura + F12 Console Easter Egg
+  // Scroll Ring Progress + Back-To-Top Visibility
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem('ka_aura_points');
-      if (saved !== null) setAura(parseInt(saved, 10) || 1000);
-    } catch {}
+    const RING_CIRCUMFERENCE = 62.83; // 2 * pi * 10
+    let raf = 0;
 
+    const updateScrollRing = () => {
+      raf = 0;
+      const y = window.scrollY;
+      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const ratio = Math.min(1, Math.max(0, y / max));
+
+      if (scrollRingRef.current) {
+        scrollRingRef.current.style.strokeDashoffset = (RING_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
+      }
+      setShowScrollTop((prev) => {
+        const next = y > 280;
+        return prev === next ? prev : next;
+      });
+    };
+
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(updateScrollRing);
+    };
+
+    updateScrollRing();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [pathname]);
+
+  // F12 Console Easter Egg
+  useEffect(() => {
     console.log(
       `%c
    /\\_/\\   [ KA_OS SECURITY MONITOR ]
@@ -230,7 +307,6 @@ export default function BrainrotSuite() {
     );
   }, []);
 
-  // Australian Mode (180deg flip)
   useEffect(() => {
     const html = document.documentElement;
     if (australianMode) {
@@ -241,7 +317,6 @@ export default function BrainrotSuite() {
     }
   }, [australianMode]);
 
-  // RGB Rave Mode (throttled cleanly to 120ms)
   useEffect(() => {
     if (!raveMode) {
       document.documentElement.style.filter = '';
@@ -259,7 +334,6 @@ export default function BrainrotSuite() {
     };
   }, [raveMode]);
 
-  // Listen to global aura-change and toggle-brainrot events
   useEffect(() => {
     const handleAuraEvent = (e: Event) => {
       const custom = e as CustomEvent<{ delta: number; reason: string; emoji?: string }>;
@@ -271,15 +345,11 @@ export default function BrainrotSuite() {
     const handleToggleBrainrot = () => {
       setBrainrotOpen((prev) => {
         const next = !prev;
-        if (next) {
-          dragOffsetRef.current = { x: 0, y: 0 };
-        }
+        if (next) dragOffsetRef.current = { x: 0, y: 0 };
         addAuraToast(
-          next ? 500 : 100,
-          next
-            ? 'ADHD Stimulator ONLINE: Focus boosted by 200%!'
-            : 'ADHD Stimulator OFFLINE: Dopamine levels stabilizing.',
-          next ? '🧠' : '🧘'
+          next ? 250 : 50,
+          next ? 'Cosmic Mini-Arcade ONLINE!' : 'Cosmic Mini-Arcade minimized.',
+          next ? '🕹️' : '✨'
         );
         return next;
       });
@@ -293,11 +363,10 @@ export default function BrainrotSuite() {
     };
   }, [addAuraToast]);
 
-  // Reward user when scrolling to bottom of subpages (throttled passive check)
+  // Reward reading to bottom of subpages
   useEffect(() => {
     if (!pathname || pathname === '/') return;
     let ticking = false;
-
     const onScroll = () => {
       if (ticking || scrolledPathsRef.current.has(pathname)) return;
       ticking = true;
@@ -308,20 +377,15 @@ export default function BrainrotSuite() {
           window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 180;
         if (scrolledToBottom && document.documentElement.scrollHeight > window.innerHeight * 1.4) {
           scrolledPathsRef.current.add(pathname);
-          addAuraToast(2500, 'Read all the way to the bottom! +2,500 Braincells', '🎓');
+          addAuraToast(2500, 'Completed full read! +2,500 Aura', '🎓');
         }
       });
     };
-
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, [pathname, addAuraToast]);
 
-  useEffect(() => {
-    setShowTldr(false);
-  }, [pathname]);
-
-  // Keyboard shortcuts
+  // Keyboard shortcuts + Escape & Outside Click close
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key.toLowerCase() === 'b') {
@@ -329,8 +393,9 @@ export default function BrainrotSuite() {
         window.dispatchEvent(new CustomEvent('toggle-brainrot'));
       }
       if (e.key === 'Escape') {
-        if (ctxMenu.visible) setCtxMenu((prev) => ({ ...prev, visible: false }));
         if (showTldr) setShowTldr(false);
+        if (islandOpen) setIslandOpen(false);
+        if (hudExpanded) setHudExpanded(false);
       }
       if (brainrotOpen && channel === 'subway') {
         if (e.key === 'ArrowLeft') {
@@ -344,61 +409,45 @@ export default function BrainrotSuite() {
         }
       }
     };
+
+    const onPointerDown = (e: PointerEvent) => {
+      const root = hudRootRef.current;
+      if (!root || root.contains(e.target as Node)) return;
+      setIslandOpen(false);
+      setShowTldr(false);
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ctxMenu.visible, showTldr, brainrotOpen, channel]);
-
-  // Custom Context Menu listener
-  useEffect(() => {
-    const onContextMenu = (e: MouseEvent) => {
-      if (ctxMenu.visible) {
-        setCtxMenu({ visible: false, x: 0, y: 0 });
-        return;
-      }
-      e.preventDefault();
-      const menuWidth = 288;
-      const menuHeight = 355;
-      const x = Math.min(e.clientX, window.innerWidth - menuWidth - 16);
-      const y = Math.min(e.clientY, window.innerHeight - menuHeight - 16);
-      setCtxMenu({ visible: true, x: Math.max(12, x), y: Math.max(12, y) });
-    };
-
-    const onClickAnywhere = () => {
-      if (ctxMenu.visible) {
-        setCtxMenu((prev) => ({ ...prev, visible: false }));
-      }
-    };
-
-    window.addEventListener('contextmenu', onContextMenu);
-    window.addEventListener('click', onClickAnywhere);
+    window.addEventListener('pointerdown', onPointerDown);
     return () => {
-      window.removeEventListener('contextmenu', onContextMenu);
-      window.removeEventListener('click', onClickAnywhere);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [ctxMenu.visible]);
+  }, [showTldr, setShowTldr, islandOpen, hudExpanded, brainrotOpen, channel]);
 
-  // Sync refs for Canvas loops
+  useEffect(() => { runnerSpeedRef.current = runnerSpeedMult; }, [runnerSpeedMult]);
+  useEffect(() => { autoPilotRef.current = autoPilot; }, [autoPilot]);
+  useEffect(() => { flappyBotRef.current = flappyBot; }, [flappyBot]);
+  useEffect(() => { flappySkinRef.current = flappySkin; }, [flappySkin]);
+  useEffect(() => { dvdCountRef.current = dvdCount; }, [dvdCount]);
+
+  // Sync DOM score text cleanly after PiP mounts
   useEffect(() => {
-    runnerSpeedRef.current = runnerSpeedMult;
-  }, [runnerSpeedMult]);
+    if (!brainrotOpen) return;
+    if (pipWindowRef.current) {
+      pipWindowRef.current.style.transform = `translate3d(${dragOffsetRef.current.x}px, ${dragOffsetRef.current.y}px, 0)`;
+    }
+    if (runnerScoreDomRef.current) {
+      runnerScoreDomRef.current.textContent = String(runnerScoreValRef.current);
+    }
+    if (flappyScoreDomRef.current) {
+      flappyScoreDomRef.current.textContent = String(flappyScoreValRef.current);
+    }
+    if (cornerHitsDomRef.current) {
+      cornerHitsDomRef.current.textContent = String(cornerHitsValRef.current);
+    }
+  }, [brainrotOpen, channel]);
 
-  useEffect(() => {
-    autoPilotRef.current = autoPilot;
-  }, [autoPilot]);
-
-  useEffect(() => {
-    flappyBotRef.current = flappyBot;
-  }, [flappyBot]);
-
-  useEffect(() => {
-    flappySkinRef.current = flappySkin;
-  }, [flappySkin]);
-
-  useEffect(() => {
-    dvdCountRef.current = dvdCount;
-  }, [dvdCount]);
-
-  // Zero-rerender Pointer Drag handlers for PiP Header
   const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -413,8 +462,13 @@ export default function BrainrotSuite() {
 
   const handleHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragStartRef.current.active || !pipWindowRef.current) return;
-    const nx = dragStartRef.current.origX + (e.clientX - dragStartRef.current.startX);
-    const ny = dragStartRef.current.origY + (e.clientY - dragStartRef.current.startY);
+    const rawX = dragStartRef.current.origX + (e.clientX - dragStartRef.current.startX);
+    const rawY = dragStartRef.current.origY + (e.clientY - dragStartRef.current.startY);
+    const rect = pipWindowRef.current.getBoundingClientRect();
+    const minX = -(window.innerWidth - rect.width - 20);
+    const minY = -(window.innerHeight - rect.height - 84);
+    const nx = Math.max(minX, Math.min(12, rawX));
+    const ny = Math.max(minY, Math.min(48, rawY));
     dragOffsetRef.current = { x: nx, y: ny };
     pipWindowRef.current.style.transform = `translate3d(${nx}px, ${ny}px, 0)`;
   };
@@ -424,17 +478,18 @@ export default function BrainrotSuite() {
     dragStartRef.current.active = false;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {}
+    } catch {
+      // ignore
+    }
   };
 
-  // Gacha Slot Machine handler
   const spinGacha = (bet: number) => {
     if (isSpinning) return;
     setIsSpinning(true);
     setAura((prev) => prev - bet);
-    setGachaMsg('Spinning reels...');
+    setGachaMsg('Spinning cosmic reels...');
 
-    const symbols = ['🐧', '🗿', '💎', '7️⃣', '💀', '🔥'];
+    const symbols = ['🐧', '🐮', '💎', '7️⃣', '🦊', '🔥'];
     let ticks = 0;
     const interval = setInterval(() => {
       ticks++;
@@ -448,27 +503,27 @@ export default function BrainrotSuite() {
         clearInterval(interval);
         const roll = Math.random();
         if (roll < 0.25) {
-          const winSym = ['7️⃣', '🗿', '💎', '🐧'][Math.floor(Math.random() * 4)];
+          const winSym = ['7️⃣', '🐮', '💎', '🐧'][Math.floor(Math.random() * 4)];
           const reward = bet * 15;
           setSlots([winSym, winSym, winSym]);
-          setGachaMsg(`JACKPOT ${winSym}${winSym}${winSym}! Won +${reward.toLocaleString()} AURA!`);
-          addAuraToast(reward, `GACHA JACKPOT ${winSym}${winSym}${winSym}! Generational wealth!`, '🎰');
+          setGachaMsg(`JACKPOT ${winSym}${winSym}${winSym}! +${reward.toLocaleString()} AURA!`);
+          addAuraToast(reward, `JACKPOT ${winSym}${winSym}${winSym}!`, '🎰');
         } else if (roll < 0.55) {
           const pairSym = symbols[Math.floor(Math.random() * 4)];
           const reward = Math.floor(bet * 2.5);
-          setSlots([pairSym, pairSym, '🔥']);
-          setGachaMsg(`Double match ${pairSym}${pairSym}! +${reward.toLocaleString()} AURA`);
-          addAuraToast(reward, `Rolled a pair of ${pairSym}${pairSym}!`, '✨');
+          setSlots([pairSym, pairSym, '✨']);
+          setGachaMsg(`Pair ${pairSym}${pairSym}! +${reward.toLocaleString()} AURA`);
+          addAuraToast(reward, `Rolled ${pairSym}${pairSym}!`, '✨');
         } else {
-          setSlots(['💀', '🐧', '🗿']);
-          setGachaMsg(`Cooked (-${bet.toLocaleString()} Aura)! 99% of gamblers quit before hitting big!`);
+          setSlots(['💀', '🐧', '🐮']);
+          setGachaMsg(`Cooked (-${bet.toLocaleString()} Aura)!`);
         }
         setIsSpinning(false);
       }
-    }, 70);
+    }, 68);
   };
 
-  // Optimized Canvas Engine (Capped at 45 FPS, 0 React setStates inside loop, auto-pauses when tab hidden)
+  // Upgraded Cosmic Multiverse Canvas Engine for PiP Arcade
   useEffect(() => {
     if (!brainrotOpen || channel === 'gacha') return;
     const canvas = canvasRef.current;
@@ -478,90 +533,90 @@ export default function BrainrotSuite() {
 
     let animId = 0;
     let lastTime = 0;
-    const FPS_INTERVAL = 1000 / 45; // Smooth 45fps cap prevents CPU burn on 144Hz+ monitors
+    const FPS_INTERVAL = 1000 / 45;
     const W = canvas.width;
     const H = canvas.height;
 
+    const paintCosmicSky = (topH: number, timeTick: number) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, '#090b1e');
+      grad.addColorStop(0.55, '#191242');
+      grad.addColorStop(1, '#0c1028');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      for (const s of BG_STARS) {
+        const sy = s.xFrac > 0 ? s.yFrac * topH : s.yFrac * H;
+        const alpha = 0.35 + 0.45 * Math.sin(timeTick * 0.06 + s.phase);
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.xFrac * W, sy, s.r * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+
     if (channel === 'subway') {
       let tick = 0;
-      const obstacles: { lane: number; z: number; color: string }[] = [
-        { lane: 0, z: 0.1, color: '#EF4444' },
-        { lane: 2, z: 0.55, color: '#F97316' },
+      const obstacles = [
+        { lane: 0, z: 0.1, color: '#FF3B8B' },
+        { lane: 2, z: 0.55, color: '#F2BF1D' },
       ];
-      const coins: { lane: number; z: number }[] = [
+      const coins = [
         { lane: 1, z: 0.2 },
         { lane: 1, z: 0.45 },
       ];
-
-      const horizonY = 56;
+      const horizonY = 58;
       const groundH = H - horizonY;
 
       const project = (lane: number, z: number) => {
         const scale = 0.22 + z * 0.78;
         const y = horizonY + Math.pow(z, 1.35) * groundH;
         const roadWidth = W * scale;
-        const leftEdge = (W - roadWidth) / 2;
         const laneW = roadWidth / 3;
-        const x = leftEdge + lane * laneW + laneW / 2;
-        return { x, y, scale, laneW };
+        return { x: (W - roadWidth) / 2 + lane * laneW + laneW / 2, y, scale, laneW };
       };
 
       const renderSubway = (now: number) => {
         animId = requestAnimationFrame(renderSubway);
         if (document.hidden || now - lastTime < FPS_INTERVAL) return;
         lastTime = now;
-
         const mult = runnerSpeedRef.current;
         const zStep = 0.016 * mult;
         tick++;
 
-        ctx.fillStyle = '#050811';
-        ctx.fillRect(0, 0, W, horizonY);
+        paintCosmicSky(horizonY, tick);
 
-        ctx.fillStyle = '#2563EB';
+        // Synthwave Neon Sun on Horizon
+        const sunGrad = ctx.createLinearGradient(0, horizonY - 34, 0, horizonY);
+        sunGrad.addColorStop(0, '#FDE047');
+        sunGrad.addColorStop(0.55, '#FF3B8B');
+        sunGrad.addColorStop(1, '#7C5CFF');
+        ctx.fillStyle = sunGrad;
         ctx.beginPath();
         ctx.arc(W / 2, horizonY, 32, Math.PI, 0);
         ctx.fill();
 
-        ctx.fillStyle = '#070A12';
+        // Warp Road
+        ctx.fillStyle = 'rgba(13, 15, 36, 0.88)';
         ctx.fillRect(0, horizonY, W, groundH);
 
-        // Perspective Lanes (batched path)
-        ctx.strokeStyle = 'rgba(59, 130, 246, 0.35)';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(124, 92, 255, 0.5)';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
         for (let i = 0; i <= 3; i++) {
-          const topX = W * 0.39 + (i * (W * 0.22)) / 3;
-          const botX = (i * W) / 3;
-          ctx.moveTo(topX, horizonY);
-          ctx.lineTo(botX, H);
+          ctx.moveTo(W * 0.39 + (i * (W * 0.22)) / 3, horizonY);
+          ctx.lineTo((i * W) / 3, H);
         }
-        ctx.stroke();
-
-        // Moving horizontal ties (batched path)
-        ctx.strokeStyle = 'rgba(147, 197, 253, 0.14)';
-        ctx.beginPath();
-        for (let n = 0; n < 8; n++) {
-          const z = (n / 8 + tick * zStep) % 1;
-          const pLeft = project(0, z);
-          const pRight = project(2, z);
-          ctx.moveTo(pLeft.x - pLeft.laneW / 2, pLeft.y);
-          ctx.lineTo(pRight.x + pRight.laneW / 2, pRight.y);
-        }
+        ctx.moveTo(0, horizonY);
+        ctx.lineTo(W, horizonY);
         ctx.stroke();
 
         if (tick % Math.max(12, Math.floor(32 / mult)) === 0) {
           const obLane = Math.floor(Math.random() * 3);
-          obstacles.push({
-            lane: obLane,
-            z: 0.01,
-            color: obLane === 1 ? '#EF4444' : '#F97316',
-          });
-          const coinLane = (obLane + 1 + Math.floor(Math.random() * 2)) % 3;
-          coins.push({ lane: coinLane, z: 0.01 });
+          obstacles.push({ lane: obLane, z: 0.01, color: obLane === 1 ? '#FF3B8B' : '#F2BF1D' });
+          coins.push({ lane: (obLane + 1 + Math.floor(Math.random() * 2)) % 3, z: 0.01 });
         }
 
-        const playerZ = 0.88;
         if (autoPilotRef.current) {
           const danger = obstacles.find(
             (o) => o.lane === runnerLaneRef.current && o.z > 0.56 && o.z < 0.94
@@ -570,26 +625,24 @@ export default function BrainrotSuite() {
             const safeLanes = [0, 1, 2].filter(
               (l) => !obstacles.some((o) => o.lane === l && o.z > 0.48 && o.z < 0.96)
             );
-            if (safeLanes.length > 0) {
-              runnerLaneRef.current = safeLanes[0];
-            }
+            if (safeLanes.length > 0) runnerLaneRef.current = safeLanes[0];
           }
         }
 
         let scoreChanged = false;
-
         for (let i = coins.length - 1; i >= 0; i--) {
           const c = coins[i];
           c.z += zStep;
           const p = project(c.lane, c.z);
           const r = Math.max(3, 11 * p.scale);
-
-          ctx.fillStyle = '#FACC15';
+          ctx.fillStyle = '#B8FF3B';
           ctx.beginPath();
           ctx.arc(p.x, p.y - r, r, 0, Math.PI * 2);
           ctx.fill();
-
-          if (Math.abs(c.z - playerZ) < 0.07 && c.lane === runnerLaneRef.current) {
+          ctx.strokeStyle = '#0E0E11';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          if (Math.abs(c.z - 0.88) < 0.07 && c.lane === runnerLaneRef.current) {
             runnerScoreValRef.current += 10;
             scoreChanged = true;
             coins.splice(i, 1);
@@ -603,14 +656,13 @@ export default function BrainrotSuite() {
           o.z += zStep;
           const p = project(o.lane, o.z);
           const w = p.laneW * 0.72;
-          const h = 46 * p.scale;
-
+          const h = 44 * p.scale;
           ctx.fillStyle = o.color;
           ctx.fillRect(p.x - w / 2, p.y - h, w, h);
-          ctx.fillStyle = '#E0F2FE';
-          ctx.fillRect(p.x - w * 0.36, p.y - h * 0.82, w * 0.72, h * 0.28);
-
-          if (Math.abs(o.z - playerZ) < 0.06 && o.lane === runnerLaneRef.current && !autoPilotRef.current) {
+          ctx.strokeStyle = '#0E0E11';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(p.x - w / 2, p.y - h, w, h);
+          if (Math.abs(o.z - 0.88) < 0.06 && o.lane === runnerLaneRef.current && !autoPilotRef.current) {
             obstacles.splice(i, 1);
             runnerScoreValRef.current = Math.max(0, runnerScoreValRef.current - 25);
             scoreChanged = true;
@@ -625,135 +677,89 @@ export default function BrainrotSuite() {
           runnerScoreDomRef.current.textContent = String(runnerScoreValRef.current);
         }
 
-        const playerProj = project(runnerLaneRef.current, playerZ);
-        ctx.fillStyle = '#3B82F6';
+        const pl = project(runnerLaneRef.current, 0.88);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
         ctx.beginPath();
-        ctx.arc(playerProj.x, playerProj.y - 18, 17, 0, Math.PI * 2);
+        ctx.ellipse(pl.x, pl.y + 4, 22, 6, 0, 0, Math.PI * 2);
         ctx.fill();
-
+        ctx.fillStyle = '#7C5CFF';
+        ctx.beginPath();
+        ctx.arc(pl.x, pl.y - 18, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0E0E11';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
         ctx.font = '18px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('🐧', playerProj.x, playerProj.y - 12);
+        ctx.fillText('🐧', pl.x, pl.y - 12);
       };
-
       animId = requestAnimationFrame(renderSubway);
     } else if (channel === 'flappy') {
+      let tick = 0;
       let birdY = H / 2;
       let birdV = 0;
-      const gravity = 0.34;
-      const jump = -6.0;
-      const pipes: { x: number; gapTop: number; passed: boolean }[] = [
+      const pipes = [
         { x: W * 0.65, gapTop: 70, passed: false },
         { x: W + 80, gapTop: 120, passed: false },
       ];
-      const gapH = 98;
-      const pipeW = 46;
-      const birdX = 76;
-
       const renderFlappy = (now: number) => {
         animId = requestAnimationFrame(renderFlappy);
         if (document.hidden || now - lastTime < FPS_INTERVAL) return;
         lastTime = now;
+        tick++;
+        paintCosmicSky(H, tick);
 
-        ctx.fillStyle = '#060911';
-        ctx.fillRect(0, 0, W, H);
-
-        const nextPipe = pipes.find((p) => p.x + pipeW > birdX - 12);
-        if (flappyBotRef.current && nextPipe) {
-          const targetY = nextPipe.gapTop + gapH * 0.62;
-          if (birdY > targetY && birdV >= -1.2) {
-            birdV = jump;
-          }
+        const nextPipe = pipes.find((p) => p.x + 46 > 64);
+        if (flappyBotRef.current && nextPipe && birdY > nextPipe.gapTop + 60 && birdV >= -1.2) {
+          birdV = -6.0;
         }
-
         if (flappyJumpTriggerRef.current) {
-          birdV = jump;
+          birdV = -6.0;
           flappyJumpTriggerRef.current = false;
         }
-
-        birdV += gravity;
-        birdY += birdV;
-
-        if (birdY < 18) {
-          birdY = 18;
-          birdV = 0;
-        }
-        if (birdY > H - 18) {
-          birdY = H / 2;
-          birdV = jump;
-        }
-
-        ctx.fillStyle = '#1E293B';
-        ctx.strokeStyle = '#3B82F6';
-        ctx.lineWidth = 2;
-
+        birdV += 0.34;
+        birdY = Math.max(18, Math.min(H - 18, birdY + birdV));
+        ctx.fillStyle = '#1E1B4B';
+        ctx.strokeStyle = '#B8FF3B';
+        ctx.lineWidth = 2.2;
         for (let i = pipes.length - 1; i >= 0; i--) {
           const p = pipes[i];
           p.x -= 2.8;
-
-          ctx.fillRect(p.x, 0, pipeW, p.gapTop);
-          ctx.strokeRect(p.x, 0, pipeW, p.gapTop);
-
-          const botY = p.gapTop + gapH;
-          ctx.fillRect(p.x, botY, pipeW, H - botY);
-          ctx.strokeRect(p.x, botY, pipeW, H - botY);
-
-          if (!p.passed && p.x + pipeW < birdX) {
+          ctx.fillRect(p.x, 0, 46, p.gapTop);
+          ctx.strokeRect(p.x, 0, 46, p.gapTop);
+          ctx.fillRect(p.x, p.gapTop + 98, 46, H - (p.gapTop + 98));
+          ctx.strokeRect(p.x, p.gapTop + 98, 46, H - (p.gapTop + 98));
+          if (!p.passed && p.x + 46 < 76) {
             p.passed = true;
             flappyScoreValRef.current += 1;
             if (flappyScoreDomRef.current) {
               flappyScoreDomRef.current.textContent = String(flappyScoreValRef.current);
             }
           }
-
-          if (
-            !flappyBotRef.current &&
-            birdX + 12 > p.x &&
-            birdX - 12 < p.x + pipeW &&
-            (birdY - 12 < p.gapTop || birdY + 12 > p.gapTop + gapH)
-          ) {
-            birdY = H / 2;
-            birdV = 0;
-            flappyScoreValRef.current = 0;
-            if (flappyScoreDomRef.current) {
-              flappyScoreDomRef.current.textContent = '0';
-            }
-          }
-
-          if (p.x < -pipeW) {
+          if (p.x < -46) {
             pipes.splice(i, 1);
-            const lastX = pipes.length > 0 ? Math.max(...pipes.map((item) => item.x)) : W;
-            pipes.push({
-              x: Math.max(W, lastX + 195),
-              gapTop: 35 + Math.random() * (H - gapH - 75),
-              passed: false,
-            });
+            const lastX = pipes.length > 0 ? Math.max(...pipes.map((it) => it.x)) : W;
+            pipes.push({ x: Math.max(W, lastX + 195), gapTop: 35 + Math.random() * (H - 175), passed: false });
           }
         }
-
+        ctx.fillStyle = 'rgba(255, 59, 139, 0.28)';
+        ctx.beginPath();
+        ctx.arc(76, birdY, 19, 0, Math.PI * 2);
+        ctx.fill();
         ctx.font = '26px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(flappySkinRef.current, birdX, birdY);
+        ctx.fillText(flappySkinRef.current, 76, birdY);
       };
-
       animId = requestAnimationFrame(renderFlappy);
     } else if (channel === 'crush') {
-      interface Particle {
-        x: number;
-        y: number;
-        vx: number;
-        vy: number;
-        size: number;
-        color: string;
-      }
-      const colors = ['#3B82F6', '#10B981', '#F59E0B', '#EC4899', '#A855F7', '#F43F5E'];
-      const particles: Particle[] = [];
+      let tick = 0;
+      const colors = ['#38BDF8', '#B8FF3B', '#F2BF1D', '#FF3B8B', '#7C5CFF', '#34D399'];
+      const particles: { x: number; y: number; vx: number; vy: number; size: number; color: string }[] = [];
       let pressY = 18;
       let pressing = false;
-
       const spawnTower = () => {
-        if (particles.length > 160) particles.splice(0, particles.length - 100);
+        if (particles.length > 140) particles.splice(0, particles.length - 80);
         for (let r = 0; r < 5; r++) {
           for (let c = 0; c < 8; c++) {
             particles.push({
@@ -769,48 +775,20 @@ export default function BrainrotSuite() {
       };
       spawnTower();
 
-      let mouseDown = false;
-      let mx = W / 2;
-      let my = H / 2;
-
-      const onDown = (e: MouseEvent) => {
-        mouseDown = true;
-        const rect = canvas.getBoundingClientRect();
-        mx = ((e.clientX - rect.left) / rect.width) * W;
-        my = ((e.clientY - rect.top) / rect.height) * H;
-      };
-      const onMove = (e: MouseEvent) => {
-        if (!mouseDown) return;
-        const rect = canvas.getBoundingClientRect();
-        mx = ((e.clientX - rect.left) / rect.width) * W;
-        my = ((e.clientY - rect.top) / rect.height) * H;
-      };
-      const onUp = () => {
-        mouseDown = false;
-      };
-
-      canvas.addEventListener('mousedown', onDown);
-      canvas.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
-
       const renderCrush = (now: number) => {
         animId = requestAnimationFrame(renderCrush);
         if (document.hidden || now - lastTime < FPS_INTERVAL) return;
         lastTime = now;
-
-        ctx.fillStyle = '#06080E';
-        ctx.fillRect(0, 0, W, H);
-
+        tick++;
+        paintCosmicSky(H, tick);
         if (spawnBlocksTriggerRef.current) {
           spawnTower();
           spawnBlocksTriggerRef.current = false;
         }
-
         if (crushTriggerRef.current) {
           pressing = true;
           crushTriggerRef.current = false;
         }
-
         if (pressing) {
           pressY += 16;
           if (pressY >= H - 45) {
@@ -824,69 +802,32 @@ export default function BrainrotSuite() {
         } else if (pressY > 18) {
           pressY = Math.max(18, pressY - 5);
         }
-
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = '#475569';
         ctx.fillRect(W / 2 - 22, 0, 44, pressY);
-        ctx.fillStyle = '#EF4444';
+        ctx.fillStyle = '#FF3B8B';
         ctx.fillRect(40, pressY, W - 80, 22);
-
-        if (mouseDown) {
-          ctx.strokeStyle = '#3B82F6';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(mx, my, 24, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
+        ctx.strokeStyle = '#0E0E11';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(40, pressY, W - 80, 22);
         for (const p of particles) {
-          if (mouseDown) {
-            const dx = mx - p.x;
-            const dy = my - p.y;
-            const dist = Math.max(12, Math.hypot(dx, dy));
-            p.vx += (dx / dist) * 1.6;
-            p.vy += (dy / dist) * 1.6;
-          } else {
-            p.vy += 0.42;
-          }
-
+          p.vy += 0.42;
           p.vx *= 0.985;
           p.vy *= 0.985;
           p.x += p.vx;
           p.y += p.vy;
-
-          if (p.y - p.size / 2 < pressY + 22 && p.x > 40 && p.x < W - 40) {
-            p.y = pressY + 22 + p.size / 2;
-            p.vy = Math.abs(p.vy) * 0.6 + 4;
-            p.vx += (Math.random() - 0.5) * 8;
-          }
-
-          if (p.x < p.size / 2) {
-            p.x = p.size / 2;
-            p.vx *= -0.8;
-          }
-          if (p.x > W - p.size / 2) {
-            p.x = W - p.size / 2;
-            p.vx *= -0.8;
-          }
+          if (p.x < p.size / 2 || p.x > W - p.size / 2) p.vx *= -0.8;
           if (p.y > H - p.size / 2) {
             p.y = H - p.size / 2;
             p.vy *= -0.65;
           }
-
           ctx.fillStyle = p.color;
           ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
         }
       };
-
       animId = requestAnimationFrame(renderCrush);
-      return () => {
-        cancelAnimationFrame(animId);
-        canvas.removeEventListener('mousedown', onDown);
-        canvas.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-      };
     } else if (channel === 'dvd') {
-      const colors = ['#3B82F6', '#10B981', '#F59E0B', '#EC4899', '#A855F7', '#06B6D4'];
+      let tick = 0;
+      const colors = ['#38BDF8', '#B8FF3B', '#F2BF1D', '#FF3B8B', '#7C5CFF', '#34D399'];
       const bw = 64;
       const bh = 30;
       const logos = Array.from({ length: 20 }, (_, i) => ({
@@ -896,53 +837,37 @@ export default function BrainrotSuite() {
         vy: (i % 3 === 0 ? 1 : -1) * (2.1 + (i % 2) * 0.6),
         colorIdx: i % colors.length,
       }));
-
       ctx.font = 'bold 13px monospace';
       ctx.textAlign = 'center';
-
       const renderDvd = (now: number) => {
         animId = requestAnimationFrame(renderDvd);
         if (document.hidden || now - lastTime < FPS_INTERVAL) return;
         lastTime = now;
-
-        ctx.fillStyle = '#050505';
-        ctx.fillRect(0, 0, W, H);
-
+        tick++;
+        paintCosmicSky(H, tick);
         const activeCount = Math.min(logos.length, dvdCountRef.current);
         for (let i = 0; i < activeCount; i++) {
           const d = logos[i];
           d.x += d.vx;
           d.y += d.vy;
-
           let hitX = false;
           let hitY = false;
-
-          if (d.x <= 0 || d.x + bw >= W) {
-            d.vx = -d.vx;
-            hitX = true;
-            d.colorIdx = (d.colorIdx + 1) % colors.length;
-          }
-          if (d.y <= 0 || d.y + bh >= H) {
-            d.vy = -d.vy;
-            hitY = true;
-            d.colorIdx = (d.colorIdx + 1) % colors.length;
-          }
-
+          if (d.x <= 0 || d.x + bw >= W) { d.vx = -d.vx; hitX = true; d.colorIdx = (d.colorIdx + 1) % colors.length; }
+          if (d.y <= 0 || d.y + bh >= H) { d.vy = -d.vy; hitY = true; d.colorIdx = (d.colorIdx + 1) % colors.length; }
           if (hitX && hitY) {
             cornerHitsValRef.current += 1;
-            if (cornerHitsDomRef.current) {
-              cornerHitsDomRef.current.textContent = String(cornerHitsValRef.current);
-            }
+            if (cornerHitsDomRef.current) cornerHitsDomRef.current.textContent = String(cornerHitsValRef.current);
             addAuraToast(5000, 'DVD HIT THE EXACT CORNER! +5,000 AURA!', '🎯');
           }
-
           ctx.fillStyle = colors[d.colorIdx];
           ctx.fillRect(d.x, d.y, bw, bh);
-          ctx.fillStyle = '#050505';
+          ctx.strokeStyle = '#0E0E11';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(d.x, d.y, bw, bh);
+          ctx.fillStyle = '#0E0E11';
           ctx.fillText('DVD', d.x + bw / 2, d.y + 19);
         }
       };
-
       animId = requestAnimationFrame(renderDvd);
     }
 
@@ -968,728 +893,553 @@ export default function BrainrotSuite() {
         }
       : null);
 
-  const auraRank =
-    aura >= 10000
-      ? 'SIGMA ARCH GOD 🗿'
-      : aura >= 2500
-      ? 'ELITE HACKERMAN 💻'
-      : aura >= 0
-      ? 'CHILL GUY 🐧'
-      : aura > -5000
-      ? 'SUSPICIOUS IP 👀'
-      : 'COOKED // WANTED 🚨';
+  const rank = getRankProgress(aura);
 
   return (
-    <div className="brainrot-hud-root">
-      {/* ══ 1. STEALTH EDGE SYSTEM POD (AUTO-TUCKED ON RIGHT EDGE) ═══════════ */}
-      <div className="fixed bottom-5 right-0 z-[9990] overflow-hidden pointer-events-none pl-4 py-2 font-mono select-none">
-        <div
-          className={`pointer-events-auto group flex items-stretch bg-[#0A0A0A] border border-r-0 border-[#262624] hover:border-[#333330] shadow-[0_10px_30px_rgba(0,0,0,0.88)] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-            hudExpanded || showTldr || brainrotOpen
-              ? 'translate-x-0 opacity-100'
-              : 'translate-x-[calc(100%-38px)] hover:translate-x-0 opacity-50 hover:opacity-100'
-          }`}
+    <div ref={hudRootRef} className="brainrot-hud-root">
+      {/* ══ 1. REBUILT COSMIC ORBITAL HUD DOCK ══ */}
+      <div className="fixed bottom-4 right-3 sm:right-5 z-[9990] max-w-[calc(100vw-1.5rem)] pointer-events-none font-mono select-none">
+        <motion.div
+          layout
+          transition={reduceMotion ? { duration: 0.1 } : SPRING_SNAP}
+          className="pointer-events-auto inline-flex flex-wrap items-center gap-1 rounded-full border-[2.5px] border-[var(--border-ink)] bg-[var(--surface)]/95 backdrop-blur-md text-[var(--ink)] p-1 shadow-[4px_4px_0_var(--shadow-color)]"
         >
-          {/* Leftmost 38px Stealth Tab Handle (Always peeks out from right screen edge) */}
-          <button
+          {/* Main Capsule Trigger with Live Scroll Progress SVG Ring */}
+          <motion.button
             type="button"
+            whileHover={reduceMotion ? undefined : { scale: 1.04 }}
+            whileTap={reduceMotion ? undefined : { scale: 0.94 }}
             onClick={() => setHudExpanded((prev) => !prev)}
-            className="w-[38px] shrink-0 py-2 flex items-center justify-center gap-1.5 border-r border-[#1C1C1A] hover:bg-[#111111] transition-colors cursor-pointer"
-            title={hudExpanded ? 'Collapse System Pod' : 'Expand / Pin System Pod'}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                aura < 0
-                  ? 'bg-red-500 animate-pulse'
-                  : brainrotOpen || showTldr
-                  ? 'bg-[#3B82F6] shadow-[0_0_8px_#3B82F6]'
-                  : 'bg-[#3B82F6]/80'
-              }`}
-            />
-            <span className="text-[10px] text-[#A9A9A2] leading-none transition-transform duration-300 group-hover:text-[#F5F5F0]">
-              {hudExpanded ? '›' : '‹'}
-            </span>
-          </button>
-
-          {/* Segment 1: AURA Telemetry */}
-          <button
-            type="button"
-            onClick={() => {
-              setIslandOpen((o) => !o);
-              addAuraToast(
-                100,
-                `Rank: ${auraRank} (Right-click anywhere for Root Menu)`,
-                '✨'
-              );
-            }}
-            className="px-3.5 py-2 flex items-center gap-2 border-r border-[#1C1C1A] hover:bg-[#111111] transition-colors cursor-pointer text-[10px] tracking-[0.16em] uppercase whitespace-nowrap"
-            title="Inspect Aura Rank & Transaction Log"
-          >
-            <span className="text-[#A9A9A2]">AURA</span>
-            <span
-              className={`font-bold tabular-nums tracking-wider ${
-                aura < 0 ? 'text-red-400' : 'text-[#F5F5F0]'
-              }`}
-            >
-              {aura.toLocaleString()}
-            </span>
-          </button>
-
-          {/* Segment 2: ADHD Arcade Toggle */}
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent('toggle-brainrot'))}
-            className={`px-3.5 py-2 flex items-center gap-2 transition-colors cursor-pointer text-[10px] tracking-[0.16em] uppercase whitespace-nowrap ${
-              currentTldr ? 'border-r border-[#1C1C1A]' : ''
-            } ${
-              brainrotOpen
-                ? 'bg-[#111111] text-[#3B82F6]'
-                : 'text-[#A9A9A2] hover:text-[#F5F5F0] hover:bg-[#111111]'
+            className={`p-1.5 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+              hudExpanded
+                ? 'bg-[var(--accent)] text-white shadow-[2px_2px_0_#0e0e11]'
+                : 'hover:bg-[var(--surface-2)] text-[var(--ink)]'
             }`}
-            title="Toggle ADHD Arcade PiP (Alt+B)"
+            title={hudExpanded ? 'Collapse HUD' : 'Open Cosmic HUD'}
+            aria-label={hudExpanded ? 'Collapse HUD' : 'Open Cosmic HUD'}
+            aria-expanded={hudExpanded}
           >
-            <span>ARCADE</span>
-            <span
-              className={`text-[8px] px-1 py-0.5 border leading-none ${
-                brainrotOpen
-                  ? 'border-[#3B82F6] text-[#3B82F6] font-bold'
-                  : 'border-[#262624] text-[#A9A9A2]'
-              }`}
-            >
-              {brainrotOpen ? 'ON' : 'OFF'}
-            </span>
-          </button>
-
-          {/* Segment 3: 05s TL;DR Executive Brief */}
-          {currentTldr && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowTldr((prev) => !prev);
-                if (!showTldr) {
-                  addAuraToast(250, 'Activated 5-second TL;DR executive brief!', '📖');
-                }
-              }}
-              className={`px-3.5 py-2 flex items-center gap-2 transition-colors cursor-pointer text-[10px] tracking-[0.16em] uppercase whitespace-nowrap ${
-                showTldr
-                  ? 'bg-[#111111] text-[#3B82F6]'
-                  : 'text-[#A9A9A2] hover:text-[#F5F5F0] hover:bg-[#111111]'
-              }`}
-              title="Read 5-second Executive Summary"
-            >
-              <span>TL;DR</span>
-              <span
-                className={`text-[8px] px-1 py-0.5 border leading-none ${
-                  showTldr
-                    ? 'border-[#3B82F6] text-[#3B82F6] font-bold'
-                    : 'border-[#262624] text-[#A9A9A2]'
-                }`}
-              >
-                05S
+            <span className="relative w-5 h-5 flex items-center justify-center shrink-0">
+              <svg viewBox="0 0 24 24" className="w-5 h-5 -rotate-90 overflow-visible" aria-hidden="true">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeOpacity="0.2"
+                  strokeWidth="2.5"
+                />
+                <circle
+                  ref={scrollRingRef}
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  fill="none"
+                  stroke={hudExpanded ? '#B8FF3B' : aura < 0 ? '#EF4444' : '#FF3B8B'}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeDasharray="62.83"
+                  strokeDashoffset="62.83"
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center text-[9px] font-black leading-none">
+                {hudExpanded ? <X size={10} /> : '✦'}
               </span>
-            </button>
-          )}
-        </div>
+            </span>
+          </motion.button>
+
+          <AnimatePresence initial={false}>
+            {hudExpanded && (
+              <motion.div
+                key="hud-items"
+                initial={reduceMotion ? false : { opacity: 0, maxWidth: 0, x: 6 }}
+                animate={{ opacity: 1, maxWidth: 420, x: 0 }}
+                exit={reduceMotion ? undefined : { opacity: 0, maxWidth: 0, x: 6 }}
+                transition={reduceMotion ? { duration: 0.1 } : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                className="flex items-center gap-1 overflow-hidden pr-0.5 whitespace-nowrap"
+              >
+                {/* Aura Balance Pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIslandOpen((o) => !o);
+                    addAuraToast(100, `Rank: ${rank.label}`, '✨');
+                  }}
+                  className={`px-2.5 py-1 rounded-full border border-[var(--border-ink)] inline-flex items-center gap-1 cursor-pointer text-[10px] font-black transition-all whitespace-nowrap ${
+                    islandOpen
+                      ? 'bg-[#0e0e11] text-[var(--accent-lime)]'
+                      : 'bg-[var(--surface-2)] text-[var(--ink)] hover:border-[var(--accent)]'
+                  }`}
+                  title="Aura Ledger & Rank"
+                >
+                  <Zap size={11} className={aura < 0 ? 'text-red-500' : 'text-[var(--accent-lime)]'} />
+                  <span className="tabular-nums">{aura.toLocaleString()}</span>
+                </button>
+
+                {/* Cosmic Arcade Pill */}
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('toggle-brainrot'))}
+                  className={`px-2.5 py-1 rounded-full border border-[var(--border-ink)] inline-flex items-center gap-1 cursor-pointer text-[10px] font-black uppercase transition-all whitespace-nowrap ${
+                    brainrotOpen
+                      ? 'bg-[var(--accent-pink)] text-white shadow-[2px_2px_0_#0e0e11]'
+                      : 'bg-[var(--surface-2)] text-[var(--ink)] hover:border-[var(--accent-pink)]'
+                  }`}
+                  title="Cosmic Mini-Arcade (Alt+B)"
+                >
+                  <Gamepad2 size={11} />
+                  <span>ARCADE</span>
+                </button>
+
+                {/* 5s TL;DR Brief Pill */}
+                {currentTldr && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !showTldr;
+                      setShowTldr(next);
+                      if (next) addAuraToast(250, 'Opened 5s Cosmic Brief!', '📖');
+                    }}
+                    className={`px-2.5 py-1 rounded-full border border-[var(--border-ink)] inline-flex items-center gap-1 cursor-pointer text-[10px] font-black uppercase transition-all whitespace-nowrap ${
+                      showTldr
+                        ? 'bg-[var(--accent-lime)] text-[#0e0e11] shadow-[2px_2px_0_#0e0e11]'
+                        : 'bg-[var(--surface-2)] text-[var(--ink)] hover:border-[var(--accent-lime)]'
+                    }`}
+                    title="Quick 5-Second Summary"
+                  >
+                    <BookOpen size={11} />
+                    <span>5S</span>
+                  </button>
+                )}
+
+                {/* Back to Top Pill */}
+                {showScrollTop && (
+                  <button
+                    type="button"
+                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                    aria-label="Scroll to top"
+                    title="Back to top"
+                    className="w-7 h-7 rounded-full border border-[var(--border-ink)] bg-[var(--surface-2)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  >
+                    <ArrowUp size={12} />
+                  </button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
       </div>
 
-      {/* ══ 2. EDITORIAL TL;DR DOSSIER POPOVER ════════════════════════════════ */}
-      {showTldr && currentTldr && (
-        <div className="fixed bottom-16 right-4 sm:right-6 z-[9993] w-[min(92vw,390px)] bg-[#0A0A0A] border border-[#262624] border-l-2 border-l-[#3B82F6] shadow-[0_24px_60px_rgba(0,0,0,0.92)] font-mono select-none">
-          <div className="px-4 py-2.5 bg-[#111111] border-b border-[#1C1C1A] flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#3B82F6]" />
-              <span className="text-[9px] tracking-[0.22em] uppercase text-[#3B82F6] font-bold">
-                SYS.BRIEF // 05S_SUMMARY
+      {/* ══ 2. REBUILT 5-SECOND TL;DR COSMIC CARD ══ */}
+      <AnimatePresence>
+        {showTldr && currentTldr && (
+          <motion.div
+            initial={reduceMotion ? false : { opacity: 0, y: 16, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: 12, scale: 0.96 }}
+            transition={reduceMotion ? { duration: 0.1 } : SPRING_SNAP}
+            style={{
+              backgroundImage: 'radial-gradient(rgba(124,92,255,0.11) 1px, transparent 1px)',
+              backgroundSize: '12px 12px',
+            }}
+            className="fixed bottom-16 right-3 sm:right-5 z-[9993] w-[min(calc(100vw-1.5rem),380px)] rounded-2xl bg-[var(--surface)] text-[var(--ink)] border-[2.5px] border-[var(--border-ink)] shadow-[6px_6px_0_var(--shadow-color)] font-mono select-none overflow-hidden"
+          >
+            <div className="px-4 py-2.5 bg-[var(--surface-2)] border-b-2 border-[var(--border-ink)] flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[10px] tracking-[0.14em] uppercase text-[var(--accent)] font-black">
+                <Sparkles size={11} className="text-[var(--accent-pink)]" />
+                <span>SYS.BRIEF // 5S</span>
               </span>
+              <button
+                type="button"
+                onClick={() => setShowTldr(false)}
+                aria-label="Close TL;DR"
+                className="w-6 h-6 rounded-full border border-[var(--border-ink)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-[var(--ink)] inline-flex items-center justify-center cursor-pointer"
+              >
+                <X size={11} />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowTldr(false)}
-              className="text-[9px] tracking-[0.18em] uppercase text-[#A9A9A2] hover:text-[#F5F5F0] px-1 cursor-pointer transition-colors"
-            >
-              [ ESC ]
-            </button>
-          </div>
-          <div className="p-4">
-            <div className="text-[11px] uppercase tracking-[0.14em] text-[#F5F5F0] font-bold mb-2">
-              {currentTldr.title}
+            <div className="p-4">
+              <div className="text-xs uppercase tracking-[0.1em] text-[var(--ink)] font-black mb-1.5">
+                {currentTldr.title}
+              </div>
+              <p className="font-sans text-xs sm:text-[13px] text-[var(--ink-2)] leading-relaxed">
+                {currentTldr.text}
+              </p>
             </div>
-            <p className="font-sans text-xs sm:text-[13px] text-[#D8D8D1] leading-relaxed">
-              {currentTldr.text}
-            </p>
-          </div>
-          <div className="px-4 py-1.5 bg-[#070707] border-t border-[#1C1C1A] flex items-center justify-between text-[9px] tracking-[0.16em] uppercase text-[#A9A9A2]">
-            <span className="truncate max-w-[220px]">PATH: {pathname}</span>
-            <span>EST: 05S</span>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* ══ 3. AURA DYNAMIC ISLAND (TOP-CENTER HEADBAR, ONLY POPS IN ON AURA EVENTS) ══ */}
+      {/* ══ 3. AURA DYNAMIC ISLAND & RANK LEDGER ══ */}
       <div
-        className={`fixed top-3 left-1/2 -translate-x-1/2 z-[9995] font-mono select-none flex flex-col items-center transition-all duration-300 ease-out ${
+        className={`fixed top-16 left-1/2 -translate-x-1/2 z-[9995] max-w-[calc(100vw-1.5rem)] font-mono select-none flex flex-col items-center transition-all duration-300 ease-out ${
           island.active || islandOpen
             ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 -translate-y-6 pointer-events-none'
+            : 'opacity-0 -translate-y-4 pointer-events-none'
         }`}
       >
         <button
           type="button"
           onClick={() => setIslandOpen((o) => !o)}
-          className={`aura-island relative overflow-hidden flex items-center gap-2.5 border rounded-full bg-[#070707] cursor-pointer ${
+          className={`aura-island relative overflow-hidden rounded-full flex items-center gap-2 border-2 border-[var(--border-ink)] bg-[var(--surface)]/95 backdrop-blur-md text-[var(--ink)] cursor-pointer max-w-full ${
             island.active
               ? island.delta >= 0
-                ? 'aura-island--open border-[#3B82F6] shadow-[0_0_24px_rgba(59,130,246,0.4)]'
-                : 'aura-island--open border-red-500 shadow-[0_0_24px_rgba(239,68,68,0.4)]'
-              : 'border-[#262624] hover:border-[#3B82F6]'
+                ? 'shadow-[4px_4px_0_var(--shadow-color)]'
+                : 'shadow-[4px_4px_0_#ef4444]'
+              : 'shadow-[3px_3px_0_var(--shadow-ink)]'
           }`}
-          title="Aura Ledger (click to toggle transaction log)"
         >
-          {/* Scanline sweep on each new event */}
           {island.active && (
             <span
               key={island.key}
-              className={`aura-island__sweep ${island.delta >= 0 ? 'bg-[#3B82F6]/25' : 'bg-red-500/25'}`}
+              className={`aura-island__sweep ${island.delta >= 0 ? 'bg-[var(--accent)]/20' : 'bg-red-500/20'}`}
             />
           )}
 
           <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              aura < 0 ? 'bg-red-500' : island.active ? 'bg-[#3B82F6] animate-pulse' : 'bg-[#3B82F6]/60'
+            className={`w-2 h-2 rounded-full shrink-0 border border-[#0e0e11] ${
+              aura < 0 ? 'bg-red-500' : 'bg-[var(--accent-lime)] animate-pulse'
             }`}
           />
 
           {island.active ? (
-            <span className="flex items-center gap-2 min-w-0">
-              <span className="text-sm leading-none">{island.emoji}</span>
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs shrink-0">{island.emoji}</span>
               <span
-                className={`text-xs font-bold tabular-nums ${
-                  island.delta >= 0 ? 'text-[#60A5FA]' : 'text-red-400'
+                className={`text-xs font-black tabular-nums shrink-0 ${
+                  island.delta >= 0 ? 'text-[var(--accent)]' : 'text-red-500'
                 }`}
               >
                 {island.delta >= 0 ? '+' : ''}
                 {island.delta.toLocaleString()}
               </span>
               {island.combo > 1 && (
-                <span key={island.combo} className="aura-island__combo text-[10px] font-bold text-amber-300">
-                  x{island.combo} COMBO
+                <span className="aura-island__combo text-[10px] font-black text-[var(--accent-pink)] shrink-0">
+                  x{island.combo}
                 </span>
               )}
-              <span className="text-[10px] text-[#A9A9A2] whitespace-nowrap">
+              <span className="text-[10px] text-[var(--ink-muted)] truncate max-w-[140px] sm:max-w-[280px]">
                 {island.reason}
               </span>
             </span>
           ) : (
-            <span className="text-[10px] uppercase tracking-[0.2em] text-[#A9A9A2]">
-              aura<span className="text-[#3B82F6]">.ledger</span>
+            <span className="text-[10px] uppercase tracking-[0.14em] text-[var(--ink-muted)] font-bold">
+              aura<span className="text-[var(--accent)]">.ledger</span>
             </span>
           )}
 
-          <span className="text-[10px] text-[#666660]">|</span>
-          <span className={`text-xs font-bold tabular-nums ${aura < 0 ? 'text-red-400' : 'text-[#F5F5F0]'}`}>
-            <span ref={auraNumDomRef} />
+          <span className="text-[10px] text-[var(--ink-muted)] shrink-0">|</span>
+          <span className={`text-xs font-black tabular-nums shrink-0 ${aura < 0 ? 'text-red-500' : 'text-[var(--ink)]'}`}>
+            <span ref={auraNumDomRef}>{aura.toLocaleString()}</span>
           </span>
         </button>
 
-        {/* Expandable ledger: last 6 transactions */}
-        {islandOpen && (
-          <div className="mt-2 w-[min(94vw,460px)] bg-[#070707] border border-[#262624] shadow-[0_16px_40px_rgba(0,0,0,0.85)] text-[11px]">
-            <div className="flex items-center justify-between px-3 py-2 border-b border-[#1C1C1A]">
-              <span className="text-[#3B82F6] font-bold uppercase tracking-wider">$ tail -f aura.log</span>
-              <div className="flex items-center gap-2">
-                <span className="text-[#A9A9A2]">{auraRank}</span>
-                <button
-                  type="button"
-                  onClick={() => setIslandOpen(false)}
-                  className="text-[#666660] hover:text-white px-1 cursor-pointer"
-                  title="Close log"
-                >
-                  [X]
-                </button>
-              </div>
-            </div>
-            {auraLog.length === 0 ? (
-              <div className="px-3 py-3 text-[#A9A9A2]">No transactions yet. Go pet the companion.</div>
-            ) : (
-              <ul className="divide-y divide-[#141413]">
-                {auraLog.map((l) => (
-                  <li key={l.id} className="flex items-center gap-2.5 px-3 py-1.5">
-                    <span className="text-[#666660] tabular-nums shrink-0">{l.time}</span>
-                    <span className="shrink-0">{l.emoji}</span>
-                    <span
-                      className={`font-bold tabular-nums shrink-0 w-16 ${
-                        l.delta >= 0 ? 'text-[#60A5FA]' : 'text-red-400'
-                      }`}
+        <AnimatePresence>
+          {islandOpen && (
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: -8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reduceMotion ? undefined : { opacity: 0, y: -6, scale: 0.97 }}
+              transition={reduceMotion ? { duration: 0.1 } : SPRING_SNAP}
+              className="mt-2 w-[min(calc(100vw-1.5rem),420px)] rounded-2xl bg-[var(--surface)] text-[var(--ink)] border-[2.5px] border-[var(--border-ink)] shadow-[6px_6px_0_var(--shadow-color)] text-[11px] overflow-hidden"
+            >
+              <div className="px-3.5 py-2.5 bg-[var(--surface-2)] border-b-2 border-[var(--border-ink)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black uppercase text-[var(--accent)]">{rank.label}</span>
+                  <div className="flex items-center gap-1.5">
+                    {auraLog.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAuraLog([])}
+                        aria-label="Clear log"
+                        title="Clear log"
+                        className="p-1 rounded-full border border-[var(--border-ink)] bg-[var(--surface)] text-[var(--ink-muted)] hover:text-red-400 cursor-pointer"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIslandOpen(false)}
+                      aria-label="Close ledger"
+                      className="p-1 rounded-full border border-[var(--border-ink)] bg-[var(--surface)] text-[var(--ink)] cursor-pointer"
                     >
-                      {l.delta >= 0 ? '+' : ''}
-                      {l.delta.toLocaleString()}
-                    </span>
-                    <span className="text-[#D8D8D1] break-words">{l.reason}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+                      <X size={11} />
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[9px] text-[var(--ink-muted)] uppercase">
+                    <span>RANK PROGRESS</span>
+                    <span>{rank.nextLabel}</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[#0e1226] overflow-hidden border border-[var(--border-ink)]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[var(--accent)] via-[var(--accent-pink)] to-[var(--accent-lime)] transition-[width] duration-300"
+                      style={{ width: `${Math.max(4, rank.pct)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {auraLog.length === 0 ? (
+                <div className="px-3.5 py-3 text-[var(--ink-muted)] text-center">
+                  Explore labs, spin slots or discover Easter eggs!
+                </div>
+              ) : (
+                <ul className="divide-y divide-[var(--border-subtle)] max-h-56 overflow-y-auto">
+                  {auraLog.map((l) => (
+                    <li key={l.id} className="flex items-center gap-2 px-3.5 py-2">
+                      <span className="text-[var(--ink-muted)] tabular-nums shrink-0 text-[10px]">{l.time}</span>
+                      <span className="shrink-0">{l.emoji}</span>
+                      <span
+                        className={`font-black tabular-nums shrink-0 w-14 ${
+                          l.delta >= 0 ? 'text-[var(--accent)]' : 'text-red-500'
+                        }`}
+                      >
+                        {l.delta >= 0 ? '+' : ''}
+                        {l.delta.toLocaleString()}
+                      </span>
+                      <span className="text-[var(--ink)] truncate">{l.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* ══ 4. ZERO-DEPENDENCY GPU-DRAGGABLE ADHD ARCADE PIP WIDGET ══════════ */}
-      {brainrotOpen && (
-        <div
-          ref={pipWindowRef}
-          style={{
-            transform: `translate3d(${dragOffsetRef.current.x}px, ${dragOffsetRef.current.y}px, 0)`,
-            willChange: 'transform',
-          }}
-          className={`fixed bottom-16 right-6 z-[9992] bg-[#0A0A0A] border-2 border-[#3B82F6] shadow-[0_16px_48px_rgba(0,0,0,0.85)] font-mono text-xs overflow-hidden select-none ${
-            isLargePip ? 'w-[94vw] sm:w-[580px]' : 'w-[90vw] sm:w-[440px]'
-          }`}
-        >
-          {/* PiP Drag Header (Native Pointer Capture) */}
-          <div
-            onPointerDown={handleHeaderPointerDown}
-            onPointerMove={handleHeaderPointerMove}
-            onPointerUp={handleHeaderPointerUp}
-            onPointerCancel={handleHeaderPointerUp}
-            className="px-4 py-2.5 bg-[#111111] border-b border-[#262624] flex items-center justify-between cursor-move touch-none"
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6]" />
-              <span className="font-bold text-white tracking-wider uppercase text-xs sm:text-sm">
-                ADHD_ARCADE_OS // {channel.toUpperCase()}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsLargePip((prev) => !prev)}
-                className="px-2 py-0.5 border border-[#333330] bg-[#181818] text-[#D8D8D1] hover:border-[#3B82F6] hover:text-white text-[11px] cursor-pointer"
-                title="Expand / Compact window"
-              >
-                {isLargePip ? '[ ⛶ COMPACT ]' : '[ ⛶ EXPAND ]'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setBrainrotOpen(false)}
-                className="px-2 py-0.5 border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-black font-bold text-[11px] cursor-pointer"
-              >
-                [X]
-              </button>
-            </div>
-          </div>
-
-          {/* 5 Lightweight Channel Tabs (Bocchi GIF Removed) */}
-          <div className="grid grid-cols-5 border-b border-[#222220] bg-[#070707] text-[11px]">
-            {[
-              { id: 'subway', label: '🚄 SUBWAY' },
-              { id: 'flappy', label: '🐧 FLAPPY' },
-              { id: 'crush', label: '💥 CRUSH' },
-              { id: 'gacha', label: '🎰 GACHA' },
-              { id: 'dvd', label: '💿 DVDx20' },
-            ].map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setChannel(ch.id as BrainrotChannel)}
-                className={`py-2 font-bold uppercase transition-colors cursor-pointer truncate px-1 ${
-                  channel === ch.id
-                    ? 'bg-[#3B82F6] text-black'
-                    : 'text-[#A9A9A2] hover:text-white hover:bg-[#141414]'
-                }`}
-              >
-                {ch.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Viewport Content */}
-          <div
-            className={`relative bg-[#050505] flex flex-col items-center justify-center overflow-hidden ${
-              isLargePip ? 'h-[390px]' : 'h-[310px]'
+      {/* ══ 4. REBUILT COSMIC MINI-ARCADE PIP DECK ══ */}
+      <AnimatePresence>
+        {brainrotOpen && (
+          <motion.div
+            ref={pipWindowRef}
+            initial={reduceMotion ? false : { opacity: 0, y: 20, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: 18, scale: 0.94 }}
+            transition={reduceMotion ? { duration: 0.1 } : SPRING_SNAP}
+            style={{
+              willChange: 'transform',
+              boxShadow: raveMode
+                ? '-5px 5px 0 #ff3b8b, 5px -5px 0 #38bdf8'
+                : '6px 6px 0 var(--shadow-color)',
+              backgroundImage: 'radial-gradient(rgba(124,92,255,0.12) 1px, transparent 1px)',
+              backgroundSize: '12px 12px',
+            }}
+            className={`fixed bottom-16 right-3 sm:right-5 z-[9992] rounded-2xl bg-[var(--surface)] text-[var(--ink)] border-[3px] border-[var(--border-ink)] font-mono text-xs overflow-hidden select-none ${
+              isLargePip ? 'w-[calc(100vw-1.5rem)] sm:w-[540px]' : 'w-[calc(100vw-1.5rem)] sm:w-[410px]'
             }`}
           >
-            {/* CHANNEL 04: GACHA SLOT MACHINE */}
-            {channel === 'gacha' && (
-              <div className="w-full h-full p-6 flex flex-col items-center justify-between bg-gradient-to-b from-[#080D1A] to-[#050505]">
-                <div className="text-center space-y-1">
-                  <div className="text-xs text-[#3B82F6] font-bold uppercase tracking-widest">
-                    AURA CASINO //PROVABLY UNFAIR RNG
-                  </div>
-                  <div className="text-sm text-[#D8D8D1]">{gachaMsg}</div>
-                </div>
-
-                <div className="flex items-center gap-4 my-2">
-                  {slots.map((sym, i) => (
-                    <div
-                      key={i}
-                      className={`w-20 h-24 sm:w-24 sm:h-28 border-2 flex items-center justify-center text-4xl sm:text-5xl bg-[#0A0A0A] transition-transform ${
-                        isSpinning ? 'border-[#3B82F6] scale-95' : 'border-[#333330]'
-                      }`}
-                    >
-                      {sym}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center gap-2.5 w-full">
-                  <button
-                    type="button"
-                    disabled={isSpinning}
-                    onClick={() => spinGacha(100)}
-                    className="px-3.5 py-2 bg-[#3B82F6] hover:bg-[#3B82F6]/90 text-black font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-                  >
-                    SPIN (-100)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSpinning}
-                    onClick={() => spinGacha(1000)}
-                    className="px-3.5 py-2 border border-amber-400 bg-amber-400/10 hover:bg-amber-400/20 text-amber-300 font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-                  >
-                    VIP SPIN (-1,000)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSpinning}
-                    onClick={() => spinGacha(Math.max(500, Math.abs(Math.floor(aura / 2))))}
-                    className="px-3.5 py-2 border border-red-500 bg-red-500/15 hover:bg-red-500/25 text-red-300 font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
-                  >
-                    ALL-IN 50% 💀
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* CANVAS CHANNELS: SUBWAY, FLAPPY, CRUSH, DVD */}
-            {channel !== 'gacha' && (
-              <canvas
-                ref={canvasRef}
-                width={isLargePip ? 560 : 436}
-                height={isLargePip ? 390 : 310}
-                onClick={() => {
-                  if (channel === 'flappy') {
-                    if (flappyBotRef.current) setFlappyBot(false);
-                    flappyJumpTriggerRef.current = true;
-                  }
-                }}
-                className="w-full h-full block cursor-pointer"
-              />
-            )}
-
-            {/* SUBWAY OVERLAY CONTROLS */}
-            {channel === 'subway' && (
-              <div className="absolute inset-x-0 bottom-3 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAutoPilot(false);
-                      autoPilotRef.current = false;
-                      runnerLaneRef.current = Math.max(0, runnerLaneRef.current - 1);
-                    }}
-                    className="px-3 py-1.5 bg-black/90 border border-[#333330] text-white hover:border-[#3B82F6] cursor-pointer font-bold"
-                  >
-                    ◀ LEFT
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAutoPilot(false);
-                      autoPilotRef.current = false;
-                      runnerLaneRef.current = Math.min(2, runnerLaneRef.current + 1);
-                    }}
-                    className="px-3 py-1.5 bg-black/90 border border-[#333330] text-white hover:border-[#3B82F6] cursor-pointer font-bold"
-                  >
-                    RIGHT ▶
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setAutoPilot((a) => !a)}
-                    className={`px-2.5 py-1.5 border cursor-pointer font-bold ${
-                      autoPilot
-                        ? 'bg-[#3B82F6] border-[#3B82F6] text-black'
-                        : 'bg-black/90 border-[#333330] text-[#D8D8D1]'
-                    }`}
-                  >
-                    {autoPilot ? '🤖 AUTO: ON' : '🎮 MANUAL'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRunnerSpeedMult((m) => (m >= 3 ? 1 : m + 1))}
-                    className="px-2.5 py-1.5 bg-black/90 border border-[#333330] hover:border-[#3B82F6] text-cyan-400 font-bold cursor-pointer"
-                  >
-                    {runnerSpeedMult}x SPEED
-                  </button>
-                </div>
-
-                <span className="px-3 py-1.5 bg-black/90 border border-yellow-500/40 text-yellow-400 font-bold">
-                  🪙 <span ref={runnerScoreDomRef}>{runnerScoreValRef.current}</span>
+            <div
+              onPointerDown={handleHeaderPointerDown}
+              onPointerMove={handleHeaderPointerMove}
+              onPointerUp={handleHeaderPointerUp}
+              onPointerCancel={handleHeaderPointerUp}
+              className="px-3.5 py-2.5 bg-[var(--surface-2)] border-b-2 border-[var(--border-ink)] flex flex-wrap items-center justify-between gap-2 cursor-move touch-none"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-lime)] border border-[#0e0e11]" />
+                <span className="font-black text-[var(--ink)] uppercase text-[11px] tracking-wider">
+                  ARCADE // {channel.toUpperCase()}
                 </span>
               </div>
-            )}
-
-            {/* FLAPPY MEME OVERLAY CONTROLS */}
-            {channel === 'flappy' && (
-              <div className="absolute inset-x-0 bottom-3 px-3 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1">
-                  {['🐧', '🗿', '🤡', '💀'].map((sk) => (
-                    <button
-                      key={sk}
-                      type="button"
-                      onClick={() => setFlappySkin(sk)}
-                      className={`px-2 py-1 border cursor-pointer ${
-                        flappySkin === sk
-                          ? 'border-[#3B82F6] bg-[#3B82F6]/20'
-                          : 'border-[#262624] bg-black/90'
-                      }`}
-                    >
-                      {sk}
-                    </button>
-                  ))}
-                </div>
-
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setFlappyBot((b) => !b)}
-                  className={`px-2.5 py-1 border font-bold cursor-pointer ${
-                    flappyBot
-                      ? 'bg-[#3B82F6] border-[#3B82F6] text-black'
-                      : 'bg-black/90 border-[#333330] text-white'
+                  onClick={() => {
+                    const next = !australianMode;
+                    setAustralianMode(next);
+                    addAuraToast(next ? 777 : 100, next ? 'Australian 180° Mode ON!' : 'Gravity restored.', '🙃');
+                  }}
+                  className={`px-2 py-0.5 rounded-md border border-[var(--border-ink)] text-[10px] font-black cursor-pointer inline-flex items-center gap-1 ${
+                    australianMode ? 'bg-[var(--accent-amber)] text-[#0e0e11]' : 'bg-[var(--surface)] text-[var(--ink)]'
+                  }`}
+                  title="Flip page 180°"
+                >
+                  <RotateCw size={10} />
+                  <span>180°</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !raveMode;
+                    setRaveMode(next);
+                    addAuraToast(next ? 888 : 100, next ? 'RGB Prism ON!' : 'RGB Prism OFF.', '🌈');
+                  }}
+                  className={`px-2 py-0.5 rounded-md border border-[var(--border-ink)] text-[10px] font-black cursor-pointer ${
+                    raveMode ? 'bg-[var(--accent-pink)] text-white' : 'bg-[var(--surface)] text-[var(--ink)]'
+                  }`}
+                  title="Toggle RGB prism filter"
+                >
+                  RGB
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsLargePip((prev) => !prev)}
+                  className="px-2 py-0.5 rounded-md border border-[var(--border-ink)] bg-[var(--surface)] text-[var(--ink)] text-[10px] font-black cursor-pointer"
+                >
+                  {isLargePip ? 'SM' : 'LG'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBrainrotOpen(false)}
+                  aria-label="Close Arcade"
+                  className="p-1 rounded-md border border-[var(--border-ink)] bg-[var(--accent-pink)] text-white cursor-pointer"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1 p-1.5 border-b-2 border-[var(--border-ink)] bg-[var(--surface-2)] text-[10px]">
+              {[
+                { id: 'subway', label: 'WARP' },
+                { id: 'flappy', label: 'ORBIT' },
+                { id: 'crush', label: 'CRUSH' },
+                { id: 'gacha', label: 'SLOTS' },
+                { id: 'dvd', label: 'DVD' },
+              ].map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setChannel(ch.id as BrainrotChannel)}
+                  className={`py-1.5 rounded-md font-black uppercase transition-all cursor-pointer ${
+                    channel === ch.id
+                      ? 'bg-[var(--accent)] text-white shadow-[2px_2px_0_#0e0e11]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface)]'
                   }`}
                 >
-                  {flappyBot ? '🤖 BOT: ON (Click to Play)' : '🎮 MANUAL'}
+                  {ch.label}
                 </button>
+              ))}
+            </div>
 
-                <span className="px-2.5 py-1 bg-black/90 border border-[#333330] text-emerald-400 font-bold">
-                  SCORE: <span ref={flappyScoreDomRef}>{flappyScoreValRef.current}</span>
-                </span>
-              </div>
-            )}
-
-            {/* HYDRAULIC CRUSH OVERLAY CONTROLS */}
-            {channel === 'crush' && (
-              <div className="absolute inset-x-0 bottom-3 px-3 flex items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    crushTriggerRef.current = true;
-                    addAuraToast(150, '-1 deadline crushed!', '💥');
+            <div className={`relative bg-[#090b1e] flex items-center justify-center overflow-hidden ${isLargePip ? 'h-[330px]' : 'h-[260px]'}`}>
+              {channel === 'gacha' ? (
+                <div
+                  className="w-full h-full p-5 flex flex-col items-center justify-between"
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(circle at 50% 35%, rgba(124,92,255,0.28), transparent 65%), linear-gradient(180deg, #090b1e 0%, #17123a 100%)',
                   }}
-                  className="px-3 py-1.5 bg-red-500 hover:bg-red-400 text-black font-bold uppercase cursor-pointer"
                 >
-                  💥 CRUSH PRESS
-                </button>
-                <span className="text-[10px] text-[#A9A9A2] bg-black/90 px-2 py-1 border border-[#222220] hidden sm:inline-block">
-                  Hold mouse to spawn Gravity Vortex
-                </span>
-                <button
-                  type="button"
+                  <div className="text-center space-y-1">
+                    <div className="text-[11px] text-[var(--accent-lime)] font-black uppercase tracking-widest">
+                      COSMIC SLOTS ✦
+                    </div>
+                    <div className="text-xs text-[#E2E8F0]">{gachaMsg}</div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {slots.map((sym, i) => (
+                      <motion.div
+                        key={`${i}-${sym}`}
+                        animate={isSpinning ? { y: [-3, 3, -3] } : { scale: [1.08, 1] }}
+                        transition={isSpinning ? { repeat: Infinity, duration: 0.14 } : { duration: 0.18 }}
+                        className="w-18 h-22 sm:w-20 sm:h-24 rounded-xl border-[2.5px] border-[var(--border-ink)] shadow-[3px_3px_0_#0e0e11] flex items-center justify-center text-4xl bg-[#0e1226]"
+                      >
+                        {sym}
+                      </motion.div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isSpinning}
+                      onClick={() => spinGacha(100)}
+                      className="px-3.5 py-1.5 rounded-full bg-[var(--accent-lime)] text-[#0e0e11] border-2 border-[#0e0e11] font-black cursor-pointer disabled:opacity-50 shadow-[2px_2px_0_#0e0e11]"
+                    >
+                      SPIN -100
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSpinning}
+                      onClick={() => spinGacha(1000)}
+                      className="px-3.5 py-1.5 rounded-full bg-[var(--accent-pink)] text-white border-2 border-[#0e0e11] font-black cursor-pointer disabled:opacity-50 shadow-[2px_2px_0_#0e0e11]"
+                    >
+                      VIP -1K
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <canvas
+                  ref={canvasRef}
+                  width={isLargePip ? 540 : 410}
+                  height={isLargePip ? 330 : 260}
                   onClick={() => {
-                    spawnBlocksTriggerRef.current = true;
+                    if (channel === 'flappy') {
+                      if (flappyBotRef.current) setFlappyBot(false);
+                      flappyJumpTriggerRef.current = true;
+                    }
                   }}
-                  className="px-3 py-1.5 bg-black/90 border border-[#3B82F6] text-[#3B82F6] hover:bg-[#3B82F6] hover:text-black font-bold cursor-pointer"
-                >
-                  + DROP BLOCKS
-                </button>
-              </div>
-            )}
+                  className="w-full h-full block cursor-pointer"
+                />
+              )}
 
-            {/* MULTI-DVD OVERLAY CONTROLS */}
-            {channel === 'dvd' && (
-              <div className="absolute inset-x-0 bottom-3 px-3 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDvdCount((c) => Math.min(20, c + 3))}
-                    className="px-3 py-1.5 bg-[#3B82F6] text-black font-bold cursor-pointer"
-                  >
-                    + ADD DVD ({dvdCount}/20)
+              {channel === 'subway' && (
+                <div className="absolute inset-x-0 bottom-2.5 px-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex gap-1">
+                    <button type="button" onClick={() => { setAutoPilot(false); autoPilotRef.current = false; runnerLaneRef.current = Math.max(0, runnerLaneRef.current - 1); }} className="px-2.5 py-1 rounded-md bg-[#0e1226]/90 border border-[#2d3660] text-white cursor-pointer">◀</button>
+                    <button type="button" onClick={() => { setAutoPilot(false); autoPilotRef.current = false; runnerLaneRef.current = Math.min(2, runnerLaneRef.current + 1); }} className="px-2.5 py-1 rounded-md bg-[#0e1226]/90 border border-[#2d3660] text-white cursor-pointer">▶</button>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button type="button" onClick={() => setAutoPilot((a) => !a)} className={`px-2.5 py-1 rounded-md border font-black cursor-pointer ${autoPilot ? 'bg-[var(--accent)] border-[#0e0e11] text-white' : 'bg-[#0e1226]/90 border-[#2d3660] text-white'}`}>
+                      {autoPilot ? 'AUTO' : 'MANUAL'}
+                    </button>
+                    <button type="button" onClick={() => setRunnerSpeedMult((m) => (m >= 3 ? 1 : m + 1))} className="px-2.5 py-1 rounded-md bg-[#0e1226]/90 border border-[#2d3660] text-[var(--accent-lime)] font-black cursor-pointer">
+                      {runnerSpeedMult}x
+                    </button>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-[#0e1226]/90 border border-[#2d3660] text-[#B8FF3B] font-black">
+                    ✦ <span ref={runnerScoreDomRef}>0</span>
+                  </span>
+                </div>
+              )}
+
+              {channel === 'flappy' && (
+                <div className="absolute inset-x-0 bottom-2.5 px-3 flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex gap-1">
+                    {['🐧', '🐮', '🦊', '🛸'].map((sk) => (
+                      <button key={sk} type="button" onClick={() => setFlappySkin(sk)} className={`px-2 py-0.5 rounded-md border cursor-pointer ${flappySkin === sk ? 'border-[var(--accent-lime)] bg-[var(--accent)]/40' : 'border-[#2d3660] bg-[#0e1226]/90'}`}>
+                        {sk}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => setFlappyBot((b) => !b)} className={`px-2.5 py-1 rounded-md border font-black cursor-pointer ${flappyBot ? 'bg-[var(--accent)] text-white border-[#0e0e11]' : 'bg-[#0e1226]/90 text-white border-[#2d3660]'}`}>
+                    {flappyBot ? 'BOT' : 'MANUAL'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDvdCount(1)}
-                    className="px-2.5 py-1.5 bg-black/90 border border-[#333330] text-[#A9A9A2] hover:text-white cursor-pointer"
-                  >
-                    RESET (1)
+                  <span className="px-2.5 py-1 rounded-full bg-[#0e1226]/90 border border-[#2d3660] text-[var(--accent-lime)] font-black">
+                    <span ref={flappyScoreDomRef}>0</span>
+                  </span>
+                </div>
+              )}
+
+              {channel === 'crush' && (
+                <div className="absolute inset-x-0 bottom-2.5 px-3 flex items-center justify-between gap-2 text-[11px]">
+                  <button type="button" onClick={() => { crushTriggerRef.current = true; addAuraToast(150, '-1 deadline crushed!', '💥'); }} className="px-3 py-1 rounded-full bg-[var(--accent-pink)] text-white border border-[#0e0e11] font-black cursor-pointer">
+                    SMASH 💥
+                  </button>
+                  <button type="button" onClick={() => { spawnBlocksTriggerRef.current = true; }} className="px-3 py-1 rounded-full bg-[#0e1226]/90 border border-[var(--accent-lime)] text-[var(--accent-lime)] font-black cursor-pointer">
+                    + BLOCKS
                   </button>
                 </div>
-                <span className="px-3 py-1.5 bg-black/90 border border-emerald-500/40 text-emerald-400 font-bold">
-                  🎯 CORNERS: <span ref={cornerHitsDomRef}>{cornerHitsValRef.current}</span>
-                </span>
-              </div>
-            )}
-          </div>
+              )}
 
-          {/* Footer Status Bar */}
-          <div className="px-4 py-2 bg-[#0D0D0D] border-t border-[#222220] text-[11px] text-[#A9A9A2] flex items-center justify-between">
-            <span>Drag header to move window</span>
-            <span className="text-[#3B82F6] font-bold">AURA: {aura.toLocaleString()}</span>
-          </div>
-        </div>
-      )}
-
-      {/* ══ 5. CUSTOM RIGHT-CLICK CONTEXT MENU (ENGLISH, ZERO FRAMER-MOTION) ══ */}
-      {ctxMenu.visible && (
-        <div
-          style={{ top: ctxMenu.y, left: ctxMenu.x }}
-          className="fixed z-[99999] w-72 bg-[#0A0A0A] border border-[#3B82F6] shadow-[0_12px_40px_rgba(0,0,0,0.9)] font-mono text-xs text-[#F5F5F0] overflow-hidden select-none"
-        >
-          <div className="px-3.5 py-2 bg-[#111111] border-b border-[#262624] flex items-center justify-between text-[10px]">
-            <span className="text-[#3B82F6] font-bold uppercase tracking-wider">
-              ROOT // MENU
-            </span>
-            <span className="text-[#A9A9A2]">AURA: {aura.toLocaleString()}</span>
-          </div>
-
-          <div className="p-1.5 flex flex-col gap-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('toggle-brainrot'));
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>🧠 {brainrotOpen ? 'Close ADHD Arcade' : 'Open ADHD Arcade'}</span>
-              <span className="text-[10px] text-[#A9A9A2]">Alt+B</span>
-            </button>
-
-            {currentTldr && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !showTldr;
-                  setShowTldr(next);
-                  if (next) {
-                    addAuraToast(250, 'Activated 5-second TL;DR executive brief!', '📖');
-                  }
-                  setCtxMenu({ visible: false, x: 0, y: 0 });
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <span>📖 {showTldr ? 'Hide 5s TL;DR Brief' : 'Read 5s TL;DR Brief'}</span>
-                <span className="text-[10px] text-[#3B82F6]">05S</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setBrainrotOpen(true);
-                setChannel('gacha');
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>🎰 Open Aura Casino</span>
-              <span className="text-[10px] text-amber-400">CASINO</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !australianMode;
-                setAustralianMode(next);
-                addAuraToast(
-                  next ? 777 : 100,
-                  next
-                    ? 'Australian Mode ON: Flipped the world 180°!'
-                    : 'Gravity restored to normal.',
-                  '🙃'
-                );
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>🙃 {australianMode ? 'Disable 180° Flip' : 'Flip Web 180°'}</span>
-              <span className="text-[10px] text-[#A9A9A2]">FLIP</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !raveMode;
-                setRaveMode(next);
-                addAuraToast(
-                  next ? 888 : 100,
-                  next ? 'RGB RAVE OVERDRIVE! -1 GPU' : 'RGB Rave disabled.',
-                  '🌈'
-                );
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>🌈 {raveMode ? 'Disable RGB' : 'Enable RGB'}</span>
-              <span className="text-[10px] text-pink-400">RAVE</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                addAuraToast(1000, 'Dirty buff +1,000 Aura successful!', '💸');
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>⚡ Dirty Buff +1,000 Aura</span>
-              <span className="text-[10px] text-emerald-400">+1K</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const isNowLight = document.documentElement.classList.toggle('light-theme');
-                addAuraToast(
-                  isNowLight ? -500 : 500,
-                  isNowLight
-                    ? 'FLASHBANG DEPLOYED! Are your retinas okay?!'
-                    : 'Back to Dark Mode. Your eyes have been saved.',
-                  isNowLight ? '🔦' : '🕶️'
-                );
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>🔦 Toggle Light / Dark Theme</span>
-              <span className="text-[10px] text-[#A9A9A2]">THEME</span>
-            </button>
-
-            <div className="my-1 border-t border-[#222220]" />
-
-            <button
-              type="button"
-              onClick={() => {
-                addAuraToast(-2000, 'Fell for the free cookie bait!', '🍪');
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-                router.push('/free-cookie');
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-red-500/15 hover:text-red-400 transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>🍪 Claim Free Cookie</span>
-              <span className="text-[10px] text-green-400">100% LEGIT</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCtxMenu({ visible: false, x: 0, y: 0 });
-                router.push('/');
-              }}
-              className="w-full px-3 py-2 text-left hover:bg-[#3B82F6]/15 hover:text-[#3B82F6] transition-colors flex items-center justify-between cursor-pointer"
-            >
-              <span>🏠 Return Home</span>
-              <span className="text-[10px] text-[#A9A9A2]">/</span>
-            </button>
-          </div>
-
-          <div className="px-3 py-1.5 bg-[#070707] border-t border-[#1C1C1A] text-[9px] text-[#A9A9A2]">
-            Right-click again for native browser menu
-          </div>
-        </div>
-      )}
+              {channel === 'dvd' && (
+                <div className="absolute inset-x-0 bottom-2.5 px-3 flex items-center justify-between gap-2 text-[11px]">
+                  <button type="button" onClick={() => setDvdCount((c) => Math.min(20, c + 3))} className="px-3 py-1 rounded-full bg-[var(--accent)] text-white border border-[#0e0e11] font-black cursor-pointer">
+                    + DVD ({dvdCount}/20)
+                  </button>
+                  <span className="px-2.5 py-1 rounded-full bg-[#0e1226]/90 border border-[#2d3660] text-[var(--accent-lime)] font-black">
+                    CORNERS: <span ref={cornerHitsDomRef}>0</span>
+                  </span>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

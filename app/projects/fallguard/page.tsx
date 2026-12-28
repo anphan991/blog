@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence, useScroll, useSpring } from 'framer-motion';
 import {
   ArrowLeft,
@@ -11,21 +12,21 @@ import {
   Radio,
   Video,
   Network,
-  Terminal,
   ExternalLink,
   Layers,
-  Crosshair,
-  Compass,
-  Play,
   RotateCcw,
   Copy,
   Check,
   Sliders,
+  Sun,
+  Moon,
   Wrench,
+  Search,
 } from 'lucide-react';
 import TiltCard from '@/components/TiltCard';
 import MagneticWrapper from '@/components/MagneticWrapper';
 import HackerText from '@/components/HackerText';
+import { getCurrentTheme, toggleThemeWithTransition, type ThemeMode } from '@/lib/theme';
 
 type ScenarioId = 'normal' | 'safe_rest' | 'fall_alert' | 'danger_zone';
 
@@ -84,9 +85,9 @@ const SCENARIOS: Record<ScenarioId, ScenarioData> = {
     },
     AlertState: {
       status: 'NORMAL',
-      color: 'text-[#4ade80]',
+      color: 'text-[#15803d] dark:text-[#4ade80]',
       strokeHex: '#4ade80',
-      badgeBg: 'border-[#4ade80]/50 bg-[#4ade80]/10 text-[#4ade80]',
+      badgeBg: 'border-[#15803d] bg-[#dcfce7] text-[#15803d] dark:border-[#4ade80]/50 dark:bg-[#4ade80]/10 dark:text-[#4ade80]',
     },
     logs: [
       '[RADAR-DIAG] health=OK frames=1420 target=(-450mm, 2400mm) speed=38cm/s',
@@ -118,9 +119,9 @@ const SCENARIOS: Record<ScenarioId, ScenarioData> = {
     },
     AlertState: {
       status: 'SUPPRESSED (SAFE ZONE)',
-      color: 'text-[#3B82F6]',
+      color: 'text-[#1d4ed8] dark:text-[#60a5fa]',
       strokeHex: '#3B82F6',
-      badgeBg: 'border-[#3B82F6]/50 bg-[#3B82F6]/10 text-[#3B82F6]',
+      badgeBg: 'border-[#2563eb] bg-[#dbeafe] text-[#1d4ed8] dark:border-[#3B82F6]/50 dark:bg-[#3B82F6]/10 dark:text-[#60a5fa]',
     },
     logs: [
       '[RADAR-ZONE] Target at (-1150mm, 1750mm) inside SAFE_ZONE (Bed) | age=0.4s (<2.0s)',
@@ -152,9 +153,9 @@ const SCENARIOS: Record<ScenarioId, ScenarioData> = {
     },
     AlertState: {
       status: 'FALL CONFIRMED',
-      color: 'text-red-400',
+      color: 'text-[#dc2626] dark:text-[#f87171]',
       strokeHex: '#EF4444',
-      badgeBg: 'border-red-500/50 bg-red-500/15 text-red-400',
+      badgeBg: 'border-[#dc2626] bg-[#fee2e2] text-[#991b1b] dark:border-red-500/50 dark:bg-red-500/15 dark:text-red-400',
     },
     logs: [
       '[FALL-ENGINE] track_id=1 transition: UPRIGHT -> CANDIDATE (drop=0.52h, speed=0.81)',
@@ -187,9 +188,9 @@ const SCENARIOS: Record<ScenarioId, ScenarioData> = {
     },
     AlertState: {
       status: 'DANGER ZONE INTRUSION',
-      color: 'text-amber-400',
+      color: 'text-[#b45309] dark:text-[#fbbf24]',
       strokeHex: '#F59E0B',
-      badgeBg: 'border-amber-500/50 bg-amber-500/15 text-amber-400',
+      badgeBg: 'border-[#d97706] bg-[#fef3c7] text-[#92400e] dark:border-amber-500/50 dark:bg-amber-500/15 dark:text-amber-400',
     },
     logs: [
       '[RADAR-ZONE] Target entered DANGER_ZONE (Stairs / Wet Floor) at (1150mm, 1450mm)',
@@ -357,11 +358,16 @@ const HARDWARE_PINOUT = [
   },
 ];
 
-export default function FallGuardProjectPage() {
+function FallGuardProjectContent() {
+  const searchParams = useSearchParams();
+  const initialPhaseParam = searchParams.get('phase');
+  const initialPhase =
+    initialPhaseParam && /^phase-0[1-5]$/.test(initialPhaseParam) ? initialPhaseParam : 'phase-01';
+
   const [activeScenario, setActiveScenario] = useState<ScenarioId>('normal');
   const [customRadarPos, setCustomRadarPos] = useState<{ x_mm: number; y_mm: number } | null>(null);
   const [selectedNode, setSelectedNode] = useState<string>('backend');
-  const [activePhase, setActivePhase] = useState<string>('phase-01');
+  const [activePhase, setActivePhase] = useState<string>(initialPhase);
   const [activeBlueprintTab, setActiveBlueprintTab] = useState<'wiring' | 'env'>('wiring');
   const [envConfig, setEnvConfig] = useState({
     mqttBroker: '192.168.1.10',
@@ -371,33 +377,38 @@ export default function FallGuardProjectPage() {
     confirmSec: '2.0',
   });
   const [copiedEnv, setCopiedEnv] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>('dark');
 
   const radarSvgRef = useRef<SVGSVGElement | null>(null);
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, { stiffness: 120, damping: 30, restDelta: 0.001 });
 
   useEffect(() => {
-    // Luôn giữ trang chi tiết FallGuard ở Dark Theme kể cả khi trang chủ đang bật Light Theme
-    const wasLight = document.documentElement.classList.contains('light-theme');
-    if (wasLight) {
-      document.documentElement.classList.remove('light-theme');
-    }
+    const sync = () => setTheme(getCurrentTheme());
+    const raf = requestAnimationFrame(sync);
+    window.addEventListener('theme-change', sync);
 
-    const params = new URLSearchParams(window.location.search);
-    const phaseParam = params.get('phase');
-    if (phaseParam && /^phase-0[1-5]$/.test(phaseParam)) {
-      setActivePhase(phaseParam);
-      setTimeout(() => {
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    if (initialPhaseParam && /^phase-0[1-5]$/.test(initialPhaseParam)) {
+      scrollTimer = setTimeout(() => {
         document.getElementById('arch-section')?.scrollIntoView({ behavior: 'smooth' });
       }, 150);
     }
 
     return () => {
-      if (wasLight) {
-        document.documentElement.classList.add('light-theme');
-      }
+      cancelAnimationFrame(raf);
+      window.removeEventListener('theme-change', sync);
+      if (scrollTimer) clearTimeout(scrollTimer);
     };
-  }, []);
+  }, [initialPhaseParam]);
+
+  const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    toggleThemeWithTransition({
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    });
+  };
 
   const current = SCENARIOS[activeScenario];
   const targetX = customRadarPos ? customRadarPos.x_mm : current.radar.x_mm;
@@ -509,79 +520,91 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
   }, [current.pose.isHorizontal]);
 
   return (
-    <div className="min-h-screen bg-[#050505] text-[#F5F5F0] font-sans selection:bg-[#4ade80] selection:text-black pb-32 relative overflow-x-hidden">
-      {/* Thanh tiến trình cuộn trang mượt mà */}
+    <div className="min-h-screen bg-transparent text-[var(--ink)] font-sans selection:bg-[var(--accent-lime)] selection:text-[#0e0e11] pb-32 relative z-10 overflow-x-clip">
+      {/* Reading Scroll Bar */}
       <motion.div
         style={{ scaleX }}
-        className="fixed top-0 left-0 right-0 h-[3px] bg-[#4ade80] origin-left z-50 shadow-[0_0_12px_#4ade80]"
+        className="fixed top-0 left-0 right-0 h-[3px] bg-[var(--accent)] origin-left z-50"
       />
 
-      {/* Lưới nền và quầng sáng không gian */}
-      <div className="pointer-events-none fixed inset-0 z-0 opacity-15 bg-[radial-gradient(circle_at_1px_1px,#4ade80_1px,transparent_0)] bg-[size:40px_40px]" />
-      <div className="pointer-events-none fixed top-[-15%] right-[-5%] w-[38rem] h-[38rem] rounded-full bg-[#4ade80]/5 blur-[140px] z-0" />
-      <div className="pointer-events-none fixed bottom-[-15%] left-[-5%] w-[38rem] h-[38rem] rounded-full bg-[#3B82F6]/5 blur-[140px] z-0" />
-
       {/* Sticky Top Navigation */}
-      <nav className="border-b border-[#333330] bg-[#0A0A0A]/90 backdrop-blur-md px-6 md:px-12 py-4 flex items-center justify-between sticky top-0 z-40">
+      <nav className="border-b-2 border-[var(--border-ink)] bg-[var(--surface)]/92 backdrop-blur-md px-4 sm:px-6 md:px-12 py-3.5 flex items-center justify-between gap-2.5 sticky top-0 z-40">
         <Link
           href="/#sec-fallguard"
-          className="font-mono text-sm uppercase tracking-widest text-[#D8D8D1] hover:text-[#4ade80] transition-colors flex items-center gap-2.5"
+          className="studio-btn bg-[var(--surface-2)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white font-mono text-xs sm:text-sm font-bold uppercase tracking-widest px-3.5 py-2 flex items-center gap-2 shrink-0"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={15} />
           <HackerText text="RETURN" />
         </Link>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-quick-jump'))}
+            className="studio-btn bg-[var(--surface-2)] font-mono text-[11px] font-bold uppercase tracking-widest text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white px-2.5 py-2 flex items-center gap-1.5 cursor-pointer"
+            aria-label="Open Quick Jump search"
+          >
+            <Search size={12} />
+            <span className="hidden sm:inline">⌘K</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleThemeToggle}
+            className="studio-btn bg-[var(--surface-2)] w-9 h-9 flex items-center justify-center text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white cursor-pointer"
+            aria-label={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+          >
+            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
           <a
             href="https://github.com/anphan991/Embedded_System"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-mono text-xs uppercase tracking-widest text-[#D8D8D1] hover:text-[#4ade80] border border-[#333330] hover:border-[#4ade80] px-4 py-2 transition-colors flex items-center gap-2"
+            className="studio-btn bg-[var(--surface-2)] font-mono text-[11px] sm:text-xs font-bold uppercase tracking-widest text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white px-3 sm:px-4 py-2 flex items-center gap-1.5"
           >
-            <span>GITHUB_REPO</span>
-            <ExternalLink size={14} />
+            <span>GITHUB</span>
+            <ExternalLink size={13} />
           </a>
-          <span className="font-mono text-xs text-[#4ade80] uppercase tracking-widest border border-[#4ade80]/40 bg-[#4ade80]/10 px-3 py-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#4ade80] animate-pulse" />
+          <span className="hidden sm:inline-flex font-mono text-xs font-bold text-[var(--soc-ink)] uppercase tracking-widest border-2 border-[var(--soc-ink)] bg-[var(--soc-soft)] px-3 py-1.5 items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[var(--soc-ink)] animate-pulse" />
             FALLGUARD_V1
           </span>
         </div>
       </nav>
 
-      <main className="max-w-[1340px] mx-auto px-6 md:px-12 pt-14 space-y-24 relative z-10">
+      <main className="max-w-[1340px] mx-auto px-4 sm:px-6 md:px-12 pt-10 sm:pt-12 space-y-20 relative z-10">
         {/* 1. HERO HEADER */}
         <motion.header
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, ease: 'easeOut' }}
-          className="border border-[#333330] bg-[#0A0A0A] p-8 md:p-14 relative overflow-hidden"
+          className="studio-card p-6 sm:p-8 md:p-12 relative overflow-hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#333330] pb-6 mb-10 font-mono text-xs md:text-sm text-[#A9A9A2]">
-            <div className="flex items-center gap-3">
-              <span className="text-[#4ade80] font-bold">[MISSION_ID: FALLGUARD]</span>
-              <span>/</span>
-              <span>POSE ESTIMATION + 24GHZ MMWAVE RADAR + PAN/TILT SERVO</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--border-subtle)] pb-5 mb-8 font-mono text-xs md:text-sm text-[var(--ink-muted)]">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <span className="text-[var(--soc-ink)] font-bold">[MISSION_ID: FALLGUARD]</span>
+              <span className="hidden sm:inline">/</span>
+              <span className="font-semibold">POSE ESTIMATION + 24GHZ MMWAVE RADAR + PAN/TILT SERVO</span>
             </div>
-            <div className="flex items-center gap-4">
-              <span className="text-[#4ade80]">● </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[var(--soc-ink)] font-bold">● EDGE_NODE_ACTIVE</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-end">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-end">
             <div className="lg:col-span-8 space-y-6">
-              <h1 className="font-serif text-5xl sm:text-6xl md:text-7xl font-light text-white leading-[1.05] tracking-tight">
+              <h1 className="font-serif text-5xl sm:text-6xl md:text-7xl font-semibold text-[var(--ink)] leading-[1.04] tracking-tight">
                 Project FallGuard: <br />
-                <span className="italic text-[#4ade80]">Spatial Care &amp; Pose AI</span>
+                <span className="italic text-[var(--soc-ink)]">Spatial Care &amp; Pose AI</span>
               </h1>
-              <p className="text-[#D8D8D1] text-lg md:text-xl leading-relaxed max-w-3xl font-light">
+              <p className="text-[var(--ink-2)] text-lg md:text-xl leading-relaxed max-w-3xl font-normal">
                 Hệ thống giám sát riêng tư hỗ trợ phát hiện té ngã cho người cao tuổi sống một mình.
-                Kết hợp suy luận tư thế theo chuỗi thời gian (<span className="font-mono text-base text-white">YOLOv8m-pose + BoT-SORT</span>),
-                định vị tọa độ bằng radar bước sóng milimet (<span className="font-mono text-base text-white">HLK-LD2450</span>),
-                cơ cấu xoay camera hai trục (<span className="font-mono text-base text-white">2x MG996R</span>) và truy cập nội bộ qua{' '}
-                <span className="font-mono text-base text-white">Tailscale Mesh VPN</span>.
+                Kết hợp suy luận tư thế theo chuỗi thời gian (<span className="font-mono text-base font-bold text-[var(--ink)]">YOLOv8m-pose + BoT-SORT</span>),
+                định vị tọa độ bằng radar bước sóng milimet (<span className="font-mono text-base font-bold text-[var(--ink)]">HLK-LD2450</span>),
+                cơ cấu xoay camera hai trục (<span className="font-mono text-base font-bold text-[var(--ink)]">2x MG996R</span>) và truy cập nội bộ qua{' '}
+                <span className="font-mono text-base font-bold text-[var(--ink)]">Tailscale Mesh VPN</span>.
               </p>
 
-              <div className="flex flex-wrap gap-2.5 pt-3 font-mono text-xs md:text-sm">
+              <div className="flex flex-wrap gap-2.5 pt-2 font-mono text-xs md:text-sm">
                 {[
                   'Python 3.11+ / FastAPI',
                   'YOLOv8m-pose + OpenVINO',
@@ -594,7 +617,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                 ].map((tag) => (
                   <span
                     key={tag}
-                    className="px-3.5 py-1.5 bg-[#111111] border border-[#333330] text-[#D8D8D1] hover:border-[#4ade80] transition-colors"
+                    className="px-3.5 py-1.5 bg-[var(--surface-2)] border border-[var(--border-ink)] text-[var(--ink)] font-semibold hover:border-[var(--soc-ink)] transition-colors"
                   >
                     {tag}
                   </span>
@@ -602,40 +625,40 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
               </div>
             </div>
 
-            <div className="lg:col-span-4 border border-[#333330] bg-[#111111] p-7 font-mono text-sm space-y-4">
-              <div className="text-[#4ade80] uppercase tracking-widest border-b border-[#333330] pb-3 flex items-center justify-between font-bold">
+            <div className="lg:col-span-4 border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 font-mono text-sm space-y-4">
+              <div className="text-[var(--soc-ink)] uppercase tracking-widest border-b-2 border-[var(--border-subtle)] pb-3 flex items-center justify-between font-bold">
                 <span>TELEMETRY SPECS</span>
                 <Activity size={16} />
               </div>
-              <div className="space-y-3 text-[#D8D8D1]">
+              <div className="space-y-3 text-[var(--ink-2)]">
                 <div className="flex justify-between">
-                  <span className="text-[#A9A9A2]">Radar UART2:</span>
-                  <span className="text-white font-semibold">256000 baud (8N1)</span>
+                  <span className="text-[var(--ink-muted)]">Radar UART2:</span>
+                  <span className="text-[var(--ink)] font-bold">256000 baud (8N1)</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#A9A9A2]">Camera Stream:</span>
-                  <span className="text-white font-semibold">MJPEG :81 (VGA)</span>
+                  <span className="text-[var(--ink-muted)]">Camera Stream:</span>
+                  <span className="text-[var(--ink)] font-bold">MJPEG :81 (VGA)</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#A9A9A2]">AI Ceiling:</span>
-                  <span className="text-white font-semibold">15 FPS (Decoupled)</span>
+                  <span className="text-[var(--ink-muted)]">AI Ceiling:</span>
+                  <span className="text-[var(--ink)] font-bold">15 FPS (Decoupled)</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#A9A9A2]">Alert Cooldown:</span>
-                  <span className="text-white font-semibold">60s (Telegram Bot)</span>
+                  <span className="text-[var(--ink-muted)]">Alert Cooldown:</span>
+                  <span className="text-[var(--ink)] font-bold">60s (Telegram Bot)</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#A9A9A2]">Private Access:</span>
-                  <span className="text-[#4ade80] font-semibold">TCP 3000 / 8000</span>
+                  <span className="text-[var(--ink-muted)]">Private Access:</span>
+                  <span className="text-[var(--soc-ink)] font-bold">TCP 3000 / 8000</span>
                 </div>
               </div>
-              <div className="pt-3">
+              <div className="pt-2">
                 <MagneticWrapper className="w-full">
                   <a
                     href="https://github.com/anphan991/Embedded_System"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full py-3 px-4 border border-[#4ade80] bg-[#4ade80] text-black hover:bg-white transition-colors flex items-center justify-center gap-2 uppercase tracking-widest font-bold text-xs md:text-sm"
+                    className="studio-btn peel-sticker w-full py-3 px-4 bg-[var(--accent-lime)] text-[#0e0e11] flex items-center justify-center gap-2 uppercase tracking-widest font-bold text-xs md:text-sm"
                   >
                     <span>Mở GitHub Repository</span>
                     <ExternalLink size={15} />
@@ -648,21 +671,21 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
 
         {/* 2. INTERACTIVE SENSOR FUSION & POSE SKELETON SIMULATOR */}
         <section className="space-y-5">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-[#333330] pb-4">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b-2 border-[var(--border-ink)] pb-4">
             <div>
-              <p className="font-mono text-xs md:text-sm uppercase tracking-[0.2em] text-[#4ade80] mb-1.5">
+              <p className="font-mono text-xs md:text-sm font-bold uppercase tracking-[0.2em] text-[var(--soc-ink)] mb-1.5">
                 01 / INTERACTIVE SENSOR FUSION SIMULATOR
               </p>
-              <h2 className="font-serif text-3xl sm:text-4xl font-light text-white">
+              <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[var(--ink)]">
                 Mô phỏng hợp nhất Radar mmWave, khung xương AI và góc Servo
               </h2>
             </div>
-            <div className="flex items-center gap-3 font-mono text-xs md:text-sm text-[#A9A9A2]">
-              <span></span>
+            <div className="flex flex-wrap items-center gap-3 font-mono text-xs md:text-sm text-[var(--ink-muted)]">
+              <span>Click hoặc kéo mục tiêu trên Radar Map để kiểm tra vùng SAFE / DANGER</span>
               {customRadarPos && (
                 <button
                   onClick={() => setCustomRadarPos(null)}
-                  className="px-3 py-1.5 border border-[#4ade80] text-[#4ade80] hover:bg-[#4ade80] hover:text-black transition-colors flex items-center gap-1.5"
+                  className="studio-btn px-3 py-1.5 bg-[var(--surface)] text-[var(--soc-ink)] font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw size={13} />
                   <span>Reset vị trí</span>
@@ -671,12 +694,12 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
             </div>
           </div>
 
-          {/* 3-Column All-in-One Interactive Simulator: Radar (Left) + Pose & Logs (Center) + Scenario Column (Right) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 bg-[#0A0A0A] border border-[#333330] p-5 md:p-6 items-stretch">
-            {/* Column 1 (Left - 4 cols): Interactive 2D Radar Room Map */}
-            <div className="lg:col-span-4 flex flex-col justify-between border border-[#333330] bg-[#050505] p-4 md:p-5">
+          {/* 3-Column All-in-One Interactive Simulator */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 studio-card p-5 md:p-6 items-stretch">
+            {/* Column 1 (Left - 4 cols): Interactive 2D Radar Room Map (Hardware Dark Viewport) */}
+            <div className="lg:col-span-4 flex flex-col justify-between border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-4 md:p-5">
               <div>
-                <div className="flex items-center justify-between font-mono text-xs border-b border-[#333330] pb-3 mb-3.5">
+                <div className="flex items-center justify-between font-mono text-xs border-b border-[#252b3d] pb-3 mb-3.5">
                   <span className="text-white font-semibold flex items-center gap-2">
                     <Radio size={15} className="text-[#4ade80]" />
                     RADAR MAP (CLICK / DRAG)
@@ -684,7 +707,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                   <span className="text-[11px] text-[#4ade80]">256000 BAUD</span>
                 </div>
 
-                <div className="relative w-full aspect-[400/280] bg-[#080808] border border-[#222220] overflow-hidden select-none">
+                <div className="relative w-full aspect-[400/280] bg-[#06080d] border border-[#252b3d] overflow-hidden select-none">
                   <svg
                     ref={radarSvgRef}
                     viewBox="0 0 400 280"
@@ -814,15 +837,15 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
               </div>
             </div>
 
-            {/* Column 2 (Center - 5 cols): Animated 17-Keypoint Pose Skeleton + State Machine + Event Stream */}
+            {/* Column 2 (Center - 5 cols): Animated 17-Keypoint Pose Skeleton + Event Stream (Hardware Dark Viewport) */}
             <div className="lg:col-span-5 flex flex-col justify-between gap-4">
-              <div className="border border-[#333330] bg-[#050505] p-4 md:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#333330] pb-3 font-mono">
+              <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-4 md:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252b3d] pb-3 font-mono">
                   <span className="text-white text-xs font-semibold flex items-center gap-2">
                     <Video size={15} className="text-[#4ade80]" />
                     YOLOV8M-POSE &amp; STATE MACHINE
                   </span>
-                  <span className={`px-2.5 py-0.5 border text-[11px] font-bold ${current.AlertState.badgeBg}`}>
+                  <span className="px-2.5 py-0.5 border text-[11px] font-bold bg-[#06080d]" style={{ borderColor: current.AlertState.strokeHex, color: current.AlertState.strokeHex }}>
                     {current.AlertState.status}
                   </span>
                 </div>
@@ -830,10 +853,10 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                 {/* Split View: Animated Skeleton Canvas + 4 Key Metrics */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
                   {/* Live Animated 17-Keypoint Skeleton SVG */}
-                  <div className="sm:col-span-7 bg-[#080808] border border-[#222220] p-2.5 relative">
-                    <div className="flex items-center justify-between font-mono text-[10px] text-[#A9A9A2] mb-1 px-1">
+                  <div className="sm:col-span-7 bg-[#06080d] border border-[#252b3d] p-2.5 relative">
+                    <div className="flex items-center justify-between font-mono text-[10px] text-[#9aa5c4] mb-1 px-1">
                       <span>CAM: 640x480</span>
-                      <span className={current.AlertState.color}>
+                      <span style={{ color: current.AlertState.strokeHex }}>
                         SPINE: {current.pose.spineAngle}° | AR: {current.pose.aspectRatio}
                       </span>
                     </div>
@@ -849,6 +872,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
 
                       {/* Bounding Box */}
                       <motion.rect
+                        initial={false}
                         animate={{
                           x: skeletonPose.box.x,
                           y: skeletonPose.box.y,
@@ -880,6 +904,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                       ].map(([p1, p2], idx) => (
                         <motion.line
                           key={idx}
+                          initial={false}
                           animate={{ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }}
                           transition={{ type: 'spring', stiffness: 180, damping: 22 }}
                           stroke="#D8D8D1"
@@ -890,6 +915,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
 
                       {/* Highlighted Spine Vector (Shoulder Center -> Hip Center) */}
                       <motion.line
+                        initial={false}
                         animate={{
                           x1: skeletonPose.shoulderMid.x,
                           y1: skeletonPose.shoulderMid.y,
@@ -903,6 +929,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
 
                       {/* Head Circle */}
                       <motion.circle
+                        initial={false}
                         animate={{ cx: skeletonPose.head.x, cy: skeletonPose.head.y }}
                         transition={{ type: 'spring', stiffness: 180, damping: 22 }}
                         r="11"
@@ -928,6 +955,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                       ].map((pt, idx) => (
                         <motion.circle
                           key={idx}
+                          initial={false}
                           animate={{ cx: pt.x, cy: pt.y }}
                           transition={{ type: 'spring', stiffness: 180, damping: 22 }}
                           r="3.5"
@@ -970,12 +998,12 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                   </div>
                 </div>
 
-                <p className="text-sm text-[#D8D8D1] leading-relaxed">{current.summary}</p>
+                <p className="text-sm text-[#c4cbe3] leading-relaxed">{current.summary}</p>
               </div>
 
               {/* Live Diagnostic Console Output */}
-              <div className="border border-[#333330] bg-[#050505] p-4 font-mono text-xs space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-[#A9A9A2] border-b border-[#333330] pb-1.5 mb-1.5">
+              <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] p-4 font-mono text-xs space-y-1.5 text-white">
+                <div className="flex items-center justify-between text-[11px] text-[#9aa5c4] border-b border-[#252b3d] pb-1.5 mb-1.5">
                   <span>PIPELINE_EVENT_STREAM</span>
                   <span className="text-[#4ade80]">MOSQUITTO :1883 + FASTAPI :8000</span>
                 </div>
@@ -985,7 +1013,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: index * 0.06 }}
-                    className="text-[#D8D8D1] leading-snug flex gap-2"
+                    className="text-[#dce3f5] leading-snug flex gap-2"
                   >
                     <span className="text-[#4ade80] select-none font-bold">&gt;</span>
                     <span>{line}</span>
@@ -995,13 +1023,13 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
             </div>
 
             {/* Column 3 (Right - 3 cols): Vertical Scenario Selector Column */}
-            <div className="lg:col-span-3 flex flex-col justify-between border border-[#333330] bg-[#050505] p-4 md:p-5 font-mono">
+            <div className="lg:col-span-3 flex flex-col justify-between border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-4 md:p-5 font-mono">
               <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs border-b border-[#333330] pb-3">
-                  <span className="text-white font-semibold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-xs border-b-2 border-[var(--border-subtle)] pb-3">
+                  <span className="text-[var(--ink)] font-bold uppercase tracking-wider">
                     KỊCH BẢN MÔ PHỎNG
                   </span>
-                  <span className="text-[11px] text-[#4ade80]">4 CASES</span>
+                  <span className="text-[11px] font-bold text-[var(--soc-ink)]">4 CASES</span>
                 </div>
 
                 <div className="flex flex-col gap-3">
@@ -1014,27 +1042,23 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                           setActiveScenario(item.id);
                           setCustomRadarPos(null);
                         }}
-                        className={`w-full text-left p-3.5 border transition-all cursor-pointer ${
+                        className={`w-full text-left p-3.5 border-2 border-[var(--border-ink)] transition-all cursor-pointer ${
                           isSelected
-                            ? 'border-[#4ade80] bg-[#111111] text-white shadow-[0_0_20px_rgba(74,222,128,0.12)]'
-                            : 'border-[#333330] bg-[#0A0A0A] text-[#A9A9A2] hover:border-[#A9A9A2] hover:bg-[#0E0E0E]'
+                            ? 'bg-[var(--ink)] text-[var(--bg)] shadow-[4px_4px_0_var(--shadow-color)]'
+                            : 'bg-[var(--surface)] text-[var(--ink)] hover:-translate-y-0.5'
                         }`}
                       >
                         <div className="flex items-center justify-between text-[11px] uppercase tracking-widest mb-1.5">
-                          <span className={isSelected ? 'text-[#4ade80] font-bold' : 'text-[#A9A9A2]'}>
+                          <span className={`font-bold ${isSelected ? 'text-[var(--accent-lime)]' : 'text-[var(--ink-muted)]'}`}>
                             [{item.code}]
                           </span>
                           <span
-                            className={`text-[10px] px-1.5 py-0.5 border ${
-                              isSelected
-                                ? item.AlertState.badgeBg
-                                : 'border-[#333330] text-[#A9A9A2]'
-                            }`}
+                            className={`text-[10px] px-1.5 py-0.5 border font-bold ${item.AlertState.badgeBg}`}
                           >
                             {item.pose.state}
                           </span>
                         </div>
-                        <div className="text-xs md:text-sm font-semibold text-[#F5F5F0] leading-snug">
+                        <div className="text-xs md:text-sm font-bold leading-snug">
                           {item.title}
                         </div>
                       </button>
@@ -1043,8 +1067,9 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-[#222220] text-[11px] text-[#A9A9A2] leading-relaxed">
-                <div className="text-[#4ade80] font-semibold mb-1">TƯƠNG TÁC TRỰC TIẾP</div>
+              <div className="mt-4 pt-3 border-t-2 border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                <div className="text-[var(--soc-ink)] font-bold mb-1">TƯƠNG TÁC TRỰC TIẾP</div>
+                <p>Kéo điểm mục tiêu vào ô SAFE_ZONE hoặc DANGER_ZONE để xem hệ thống tự động đổi trạng thái cảnh báo và góc Servo.</p>
               </div>
             </div>
           </div>
@@ -1052,12 +1077,12 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
 
         {/* 3. INTERACTIVE SYSTEM DATAFLOW TOPOLOGY */}
         <section className="space-y-8">
-          <div className="border-b border-[#333330] pb-5">
-            <p className="font-mono text-xs md:text-sm uppercase tracking-[0.2em] text-[#4ade80] mb-2">
+          <div className="border-b-2 border-[var(--border-ink)] pb-5">
+            <p className="font-mono text-xs md:text-sm font-bold uppercase tracking-[0.2em] text-[var(--soc-ink)] mb-2">
               02 / INTERACTIVE SYSTEM TOPOLOGY
             </p>
-            <h2 className="font-serif text-3xl sm:text-4xl md:text-5xl font-light text-white">
-              Kiến trúc luồng dữ liệu 
+            <h2 className="font-serif text-3xl sm:text-4xl md:text-5xl font-semibold text-[var(--ink)]">
+              Kiến trúc luồng dữ liệu
             </h2>
           </div>
 
@@ -1068,19 +1093,31 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                 <TiltCard key={node.id}>
                   <button
                     onClick={() => setSelectedNode(node.id)}
-                    className={`w-full h-full text-left p-5 border transition-all relative overflow-hidden ${
+                    className={`w-full h-full text-left p-5 border-2 border-[var(--border-ink)] transition-all relative overflow-hidden cursor-pointer ${
                       isSelected
-                        ? 'border-[#4ade80] bg-[#111111] shadow-[0_0_25px_rgba(74,222,128,0.12)]'
-                        : 'border-[#333330] bg-[#0A0A0A] hover:border-[#A9A9A2]'
+                        ? 'bg-[var(--ink)] text-[var(--bg)] shadow-[5px_5px_0_var(--shadow-color)]'
+                        : 'bg-[var(--surface)] text-[var(--ink)] shadow-[4px_4px_0_var(--shadow-ink)]'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs text-[#4ade80] mb-2">
+                    <div
+                      className={`flex items-center justify-between text-xs font-bold mb-2 ${
+                        isSelected ? 'text-[var(--accent-lime)]' : 'text-[var(--soc-ink)]'
+                      }`}
+                    >
                       <span>[{node.code}]</span>
                       <span>{index < 4 ? '───►' : '● END'}</span>
                     </div>
-                    <div className="text-base font-bold text-white mb-1">{node.name}</div>
-                    <div className="text-xs text-[#A9A9A2] mb-3">{node.tech}</div>
-                    <div className="text-xs px-2.5 py-1 bg-[#050505] border border-[#333330] text-[#D8D8D1] inline-block">
+                    <div className="text-base font-bold mb-1">{node.name}</div>
+                    <div className={`text-xs mb-3 ${isSelected ? 'opacity-80' : 'text-[var(--ink-muted)]'}`}>
+                      {node.tech}
+                    </div>
+                    <div
+                      className={`text-xs px-2.5 py-1 border inline-block font-semibold ${
+                        isSelected
+                          ? 'bg-white/10 border-white/30 text-white'
+                          : 'bg-[var(--surface-2)] border-[var(--border-ink)] text-[var(--ink)]'
+                      }`}
+                    >
                       {node.portOrLink}
                     </div>
                   </button>
@@ -1097,21 +1134,21 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.25 }}
-              className="border border-[#333330] bg-[#0A0A0A] p-6 md:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center"
+              className="studio-card p-6 md:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center"
             >
               <div className="lg:col-span-7 space-y-3">
-                <div className="font-mono text-xs text-[#4ade80] uppercase tracking-widest">
-                  [{activeNodeObj.code}] INSPECTOR // {activeNodeObj.tech}
+                <div className="font-mono text-xs font-bold text-[var(--soc-ink)] uppercase tracking-widest">
+                  [{activeNodeObj.code}] INSPECTOR {'//'} {activeNodeObj.tech}
                 </div>
-                <h3 className="font-serif text-2xl md:text-3xl text-white font-light">
+                <h3 className="font-serif text-2xl md:text-3xl text-[var(--ink)] font-semibold">
                   {activeNodeObj.name}
                 </h3>
-                <p className="text-base md:text-lg text-[#D8D8D1] leading-relaxed">
+                <p className="text-base md:text-lg text-[var(--ink-2)] leading-relaxed">
                   {activeNodeObj.details}
                 </p>
               </div>
-              <div className="lg:col-span-5 border border-[#333330] bg-[#050505] p-5 font-mono text-xs md:text-sm space-y-2">
-                <div className="text-[#A9A9A2] uppercase tracking-widest text-xs border-b border-[#333330] pb-2">
+              <div className="lg:col-span-5 border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-5 font-mono text-xs md:text-sm space-y-2">
+                <div className="text-[#9aa5c4] uppercase tracking-widest text-xs border-b border-[#252b3d] pb-2">
                   PROTOCOL / PAYLOAD SIGNATURE
                 </div>
                 <div className="text-[#4ade80] break-all leading-relaxed pt-1">
@@ -1124,11 +1161,11 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
 
         {/* 4. 5-PHASE TECHNICAL DOSSIER */}
         <section id="arch-section" className="space-y-8 scroll-mt-24">
-          <div className="border-b border-[#333330] pb-5">
-            <p className="font-mono text-xs md:text-sm uppercase tracking-[0.2em] text-[#4ade80] mb-2">
+          <div className="border-b-2 border-[var(--border-ink)] pb-5">
+            <p className="font-mono text-xs md:text-sm font-bold uppercase tracking-[0.2em] text-[var(--soc-ink)] mb-2">
               03 / TECHNICAL DOCUMENTATION BY SUBSYSTEM
             </p>
-            <h2 className="font-serif text-3xl sm:text-4xl md:text-5xl font-light text-white">
+            <h2 className="font-serif text-3xl sm:text-4xl md:text-5xl font-semibold text-[var(--ink)]">
               Thiết kế chi tiết
             </h2>
           </div>
@@ -1145,10 +1182,10 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
               <button
                 key={tab.id}
                 onClick={() => setActivePhase(tab.id)}
-                className={`px-5 py-3 border transition-all ${
+                className={`studio-btn px-5 py-3 font-bold cursor-pointer ${
                   activePhase === tab.id
-                    ? 'border-[#4ade80] bg-[#4ade80] text-black font-bold'
-                    : 'border-[#333330] bg-[#0A0A0A] text-[#D8D8D1] hover:border-[#4ade80]'
+                    ? 'bg-[var(--accent-lime)] text-[#0e0e11]'
+                    : 'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-2)]'
                 }`}
               >
                 {tab.label}
@@ -1157,7 +1194,7 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
           </div>
 
           {/* Phase Content Container */}
-          <div className="border border-[#333330] bg-[#0A0A0A] p-7 md:p-12">
+          <div className="studio-card p-6 sm:p-8 md:p-12">
             <AnimatePresence mode="wait">
               {activePhase === 'phase-01' && (
                 <motion.div
@@ -1170,51 +1207,51 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                   className="space-y-8"
                 >
                   <div className="space-y-3">
-                    <h3 className="font-serif text-3xl md:text-4xl text-white font-light">
+                    <h3 className="font-serif text-3xl md:text-4xl text-[var(--ink)] font-semibold">
                       Phần 1: Sơ đồ luồng xử lý và phân tách nhiệm vụ
                     </h3>
-                    <p className="text-[#D8D8D1] text-base md:text-lg leading-relaxed">
+                    <p className="text-[var(--ink-2)] text-base md:text-lg leading-relaxed">
                       FallGuard tách biệt khâu thu thập dữ liệu phần cứng trên 2 vi điều khiển ESP32 và khâu suy luận AI trên máy chủ cục bộ. Luồng hình ảnh gốc (RAW MJPEG) và luồng tọa độ khung xương AI được tách rời để việc suy luận mô hình không bao giờ làm nghẽn tốc độ hiển thị video trên giao diện.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6 font-mono">
-                    <div className="border border-[#333330] bg-[#111111] p-6 space-y-3">
-                      <div className="text-sm text-[#4ade80] font-bold flex items-center justify-between">
+                    <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-3">
+                      <div className="text-sm text-[var(--soc-ink)] font-bold flex items-center justify-between">
                         <span>01. EDGE SENSING LAYER</span>
                         <Cpu size={18} />
                       </div>
-                      <p className="text-[#D8D8D1] font-sans text-base leading-relaxed">
-                        <strong>ESP32-CAM (OV3660)</strong> phát luồng MJPEG qua HTTP cổng <code className="text-[#4ade80] font-mono">:81/stream</code>. Song song đó, <strong>ESP32 DevKit</strong> đọc khung dữ liệu UART 256000 baud từ radar <strong>HLK-LD2450</strong> và publish lên MQTT topic <code className="text-[#4ade80] font-mono">embedded/radar/data</code>.
+                      <p className="text-[var(--ink-2)] font-sans text-base leading-relaxed">
+                        <strong>ESP32-CAM (OV3660)</strong> phát luồng MJPEG qua HTTP cổng <code className="text-[var(--soc-ink)] font-mono font-bold">:81/stream</code>. Song song đó, <strong>ESP32 DevKit</strong> đọc khung dữ liệu UART 256000 baud từ radar <strong>HLK-LD2450</strong> và publish lên MQTT topic <code className="text-[var(--soc-ink)] font-mono font-bold">embedded/radar/data</code>.
                       </p>
                     </div>
 
-                    <div className="border border-[#333330] bg-[#111111] p-6 space-y-3">
-                      <div className="text-sm text-[#3B82F6] font-bold flex items-center justify-between">
+                    <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-3">
+                      <div className="text-sm text-[var(--accent)] font-bold flex items-center justify-between">
                         <span>02. CORE AI &amp; BROKER LAYER</span>
                         <Layers size={18} />
                       </div>
-                      <p className="text-[#D8D8D1] font-sans text-base leading-relaxed">
+                      <p className="text-[var(--ink-2)] font-sans text-base leading-relaxed">
                         <strong>FastAPI Backend</strong> giải mã khung hình mới nhất bằng OpenCV, chạy <strong>YOLOv8m-pose + BoT-SORT</strong>, đối chiếu tọa độ vùng <strong>SAFE / DANGER</strong> từ Mosquitto MQTT, lưu sự kiện vào SQLite và tính lệnh điều khiển góc quay.
                       </p>
                     </div>
 
-                    <div className="border border-[#333330] bg-[#111111] p-6 space-y-3">
-                      <div className="text-sm text-purple-400 font-bold flex items-center justify-between">
+                    <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-3">
+                      <div className="text-sm text-[#a855f7] font-bold flex items-center justify-between">
                         <span>03. ACTUATION &amp; CAREGIVER UI</span>
                         <Network size={18} />
                       </div>
-                      <p className="text-[#D8D8D1] font-sans text-base leading-relaxed">
+                      <p className="text-[var(--ink-2)] font-sans text-base leading-relaxed">
                         Lệnh điều khiển quay về ESP32 DevKit qua MQTT để lái 2 servo <strong>MG996R (PAN/TILT)</strong>. Cảnh báo đẩy tức thời qua <strong>WebSocket</strong> lên Dashboard Next.js 16 và gửi tin nhắn qua <strong>Telegram Bot</strong>.
                       </p>
                     </div>
                   </div>
 
-                  <div className="border border-[#333330] bg-[#050505] p-6 font-mono text-sm">
+                  <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-6 font-mono text-sm">
                     <div className="text-[#4ade80] mb-3 uppercase tracking-widest font-semibold">
-                      Cấu trúc thư mục 
+                      Cấu trúc thư mục
                     </div>
-                    <pre className="text-[#D8D8D1] overflow-x-auto leading-relaxed">
+                    <pre className="text-[#dce3f5] overflow-x-auto leading-relaxed">
 {`Embedded_System/
 ├── backend/
 │   ├── main.py                    # FastAPI, MQTT client, camera/AI workers, REST & WebSocket
@@ -1243,17 +1280,17 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                   className="space-y-8"
                 >
                   <div className="space-y-3">
-                    <h3 className="font-serif text-3xl md:text-4xl text-white font-light">
+                    <h3 className="font-serif text-3xl md:text-4xl text-[var(--ink)] font-semibold">
                       Phần 2: Thiết kế phần cứng, sơ đồ chân và bài toán cấp nguồn
                     </h3>
-                    <p className="text-[#D8D8D1] text-base md:text-lg leading-relaxed">
+                    <p className="text-[var(--ink-2)] text-base md:text-lg leading-relaxed">
                       Hệ thống sử dụng hai bo mạch ESP32 độc lập với hai firmware riêng biệt. Không nạp chéo firmware giữa ESP32-CAM và ESP32 DevKit.
                     </p>
                   </div>
 
-                  <div className="overflow-x-auto border border-[#333330]">
+                  <div className="overflow-x-auto border-2 border-[var(--border-ink)]">
                     <table className="w-full text-left font-mono text-sm">
-                      <thead className="bg-[#111111] text-[#4ade80] uppercase border-b border-[#333330]">
+                      <thead className="bg-[var(--surface-2)] text-[var(--soc-ink)] uppercase border-b-2 border-[var(--border-ink)]">
                         <tr>
                           <th className="p-4">Thiết bị</th>
                           <th className="p-4">Cấu hình Board / Giao tiếp</th>
@@ -1261,12 +1298,12 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                           <th className="p-4">Nhiệm vụ chi tiết</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#333330] text-[#D8D8D1]">
+                      <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--ink-2)]">
                         {HARDWARE_SPECS.map((row) => (
-                          <tr key={row.unit} className="hover:bg-[#111111]/60">
-                            <td className="p-4 font-bold text-white">{row.unit}</td>
-                            <td className="p-4 text-[#A9A9A2]">{row.boardProfile}</td>
-                            <td className="p-4 text-[#4ade80]">{row.firmware}</td>
+                          <tr key={row.unit} className="hover:bg-[var(--surface-2)]/60">
+                            <td className="p-4 font-bold text-[var(--ink)]">{row.unit}</td>
+                            <td className="p-4 text-[var(--ink-muted)]">{row.boardProfile}</td>
+                            <td className="p-4 text-[var(--soc-ink)] font-bold">{row.firmware}</td>
                             <td className="p-4 font-sans text-base">{row.role}</td>
                           </tr>
                         ))}
@@ -1275,26 +1312,26 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="border border-[#333330] bg-[#111111] p-6 space-y-3">
-                      <div className="font-mono text-sm text-[#4ade80] font-bold uppercase tracking-widest">
+                    <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-3">
+                      <div className="font-mono text-sm text-[var(--soc-ink)] font-bold uppercase tracking-widest">
                         Sơ đồ chân trên ESP32 DevKit (esp32_cam_radar.ino)
                       </div>
-                      <ul className="space-y-2.5 text-base text-[#D8D8D1] font-mono">
-                        <li>• Servo PAN PWM: <span className="text-white font-bold">GPIO13</span></li>
-                        <li>• Servo TILT PWM: <span className="text-white font-bold">GPIO27</span></li>
-                        <li>• Radar LD2450 TX -&gt; ESP32 RX2: <span className="text-white font-bold">GPIO32</span></li>
-                        <li>• Radar LD2450 RX -&gt; ESP32 TX2: <span className="text-white font-bold">GPIO17</span></li>
+                      <ul className="space-y-2.5 text-base text-[var(--ink-2)] font-mono">
+                        <li>• Servo PAN PWM: <span className="text-[var(--ink)] font-bold">GPIO13</span></li>
+                        <li>• Servo TILT PWM: <span className="text-[var(--ink)] font-bold">GPIO27</span></li>
+                        <li>• Radar LD2450 TX -&gt; ESP32 RX2: <span className="text-[var(--ink)] font-bold">GPIO32</span></li>
+                        <li>• Radar LD2450 RX -&gt; ESP32 TX2: <span className="text-[var(--ink)] font-bold">GPIO17</span></li>
                       </ul>
-                      <p className="text-sm text-[#A9A9A2] leading-relaxed pt-2">
+                      <p className="text-sm text-[var(--ink-muted)] leading-relaxed pt-2">
                         Lưu ý: Chân GPIO12 là chân strapping trên dòng ESP32 cổ điển, có thể gây lỗi không khởi động được nếu bị kéo áp lúc cấp nguồn. Vì vậy trục TILT được chuẩn hóa sang GPIO27.
                       </p>
                     </div>
 
-                    <div className="border border-[#333330] bg-[#111111] p-6 space-y-3">
-                      <div className="font-mono text-sm text-amber-400 font-bold uppercase tracking-widest">
+                    <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-3">
+                      <div className="font-mono text-sm text-[#b45309] dark:text-[#fbbf24] font-bold uppercase tracking-widest">
                         Nguyên tắc cấp nguồn cho 2 Servo MG996R
                       </div>
-                      <p className="text-base text-[#D8D8D1] leading-relaxed">
+                      <p className="text-base text-[var(--ink-2)] leading-relaxed">
                         Không lấy nguồn 5V hoặc 3.3V từ chân GPIO của ESP32 để nuôi servo MG996R. Hệ thống dùng <strong>Adapter 12V / 5A</strong> qua mạch hạ áp <strong>XL4015</strong> xuống 5V cấp riêng cho servo, đồng thời <strong>nối chung GND của nguồn servo với GND của ESP32</strong> để tín hiệu PWM có cùng mốc điện áp tham chiếu.
                       </p>
                     </div>
@@ -1313,20 +1350,20 @@ TELEGRAM_CHAT_ID=<your_caregiver_chat_id>`;
                   className="space-y-8"
                 >
                   <div className="space-y-3">
-                    <h3 className="font-serif text-3xl md:text-4xl text-white font-light">
+                    <h3 className="font-serif text-3xl md:text-4xl text-[var(--ink)] font-semibold">
                       Phần 3: Pipeline AI và thuật toán đánh giá té ngã theo chuỗi thời gian
                     </h3>
-                    <p className="text-[#D8D8D1] text-base md:text-lg leading-relaxed">
-                      Thay vì kết luận ngã chỉ dựa trên một khung hình nằm ngang, module <code className="font-mono text-[#4ade80]">fall_detection.py</code> theo dõi tiến trình biến đổi tư thế theo từng ID đối tượng (duy trì qua BoT-SORT): trạng thái đứng trước đó, tốc độ hạ trọng tâm chuẩn hóa theo chiều cao người, góc nghiêng cột sống và độ ổn định sau va chạm.
+                    <p className="text-[var(--ink-2)] text-base md:text-lg leading-relaxed">
+                      Thay vì kết luận ngã chỉ dựa trên một khung hình nằm ngang, module <code className="font-mono font-bold text-[var(--soc-ink)]">fall_detection.py</code> theo dõi tiến trình biến đổi tư thế theo từng ID đối tượng (duy trì qua BoT-SORT): trạng thái đứng trước đó, tốc độ hạ trọng tâm chuẩn hóa theo chiều cao người, góc nghiêng cột sống và độ ổn định sau va chạm.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="border border-[#333330] bg-[#050505] p-6 font-mono text-sm space-y-4">
+                    <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-6 font-mono text-sm space-y-4">
                       <div className="text-[#4ade80] font-bold uppercase tracking-widest">
                         Công thức hình học tư thế &amp; lọc nhiễu EMA
                       </div>
-                      <pre className="text-[#D8D8D1] overflow-x-auto leading-relaxed">
+                      <pre className="text-[#dce3f5] overflow-x-auto leading-relaxed">
 {`# 1. Tỷ lệ khung bao (Bounding Box Aspect Ratio)
 box_width    = x2 - x1
 box_height   = y2 - y1
@@ -1341,19 +1378,19 @@ filtered     = alpha * current + (1 - alpha) * previous_filtered`}
                       </pre>
                     </div>
 
-                    <div className="border border-[#333330] bg-[#111111] p-6 space-y-4">
-                      <div className="font-mono text-sm text-[#3B82F6] font-bold uppercase tracking-widest">
+                    <div className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-4">
+                      <div className="font-mono text-sm text-[var(--accent)] font-bold uppercase tracking-widest">
                         Cơ chế chống báo động giả (False-Positive Suppression)
                       </div>
-                      <ul className="space-y-3.5 text-base text-[#D8D8D1] leading-relaxed">
+                      <ul className="space-y-3.5 text-base text-[var(--ink-2)] leading-relaxed">
                         <li>
-                          <strong className="text-white font-mono">1. OBSERVED_HORIZONTAL:</strong> Nếu đối tượng xuất hiện trong khung hình đã ở sẵn tư thế nằm ngang mà không có lịch sử đứng/chuyển động rơi trước đó, hệ thống không báo ngã.
+                          <strong className="text-[var(--ink)] font-mono">1. OBSERVED_HORIZONTAL:</strong> Nếu đối tượng xuất hiện trong khung hình đã ở sẵn tư thế nằm ngang mà không có lịch sử đứng/chuyển động rơi trước đó, hệ thống không báo ngã.
                         </li>
                         <li>
-                          <strong className="text-white font-mono">2. SAFE ZONE Fusion:</strong> Khi radar mmWave có tọa độ mới (&lt;= 2 giây) nằm trong vùng <code className="font-mono text-[#3B82F6]">SAFE</code> (như giường ngủ) và không chồng lấn vùng <code className="font-mono text-amber-400">DANGER</code>, hệ thống gắn nhãn <code className="font-mono text-[#3B82F6]">SAFE ZONE</code> và bỏ qua cảnh báo ngã.
+                          <strong className="text-[var(--ink)] font-mono">2. SAFE ZONE Fusion:</strong> Khi radar mmWave có tọa độ mới (&lt;= 2 giây) nằm trong vùng <code className="font-mono font-bold text-[var(--accent)]">SAFE</code> (như giường ngủ) và không chồng lấn vùng <code className="font-mono font-bold text-[#b45309] dark:text-[#fbbf24]">DANGER</code>, hệ thống gắn nhãn <code className="font-mono font-bold text-[var(--accent)]">SAFE ZONE</code> và bỏ qua cảnh báo ngã.
                         </li>
                         <li>
-                          <strong className="text-white font-mono">3. Multi-Person MUTED:</strong> Khi có từ 2 người trở lên với keypoint thân đủ tin cậy trong khung hình, cảnh báo ngã tạm chuyển sang <code className="font-mono text-[#A9A9A2]">MUTED</code> để tránh gán nhầm ID.
+                          <strong className="text-[var(--ink)] font-mono">3. Multi-Person MUTED:</strong> Khi có từ 2 người trở lên với keypoint thân đủ tin cậy trong khung hình, cảnh báo ngã tạm chuyển sang <code className="font-mono font-bold text-[var(--ink-muted)]">MUTED</code> để tránh gán nhầm ID.
                         </li>
                       </ul>
                     </div>
@@ -1372,20 +1409,20 @@ filtered     = alpha * current + (1 - alpha) * previous_filtered`}
                   className="space-y-8"
                 >
                   <div className="space-y-3">
-                    <h3 className="font-serif text-3xl md:text-4xl text-white font-light">
+                    <h3 className="font-serif text-3xl md:text-4xl text-[var(--ink)] font-semibold">
                       Phần 4: Chuyển đổi tọa độ Radar mmWave và điều khiển bám mục tiêu
                     </h3>
-                    <p className="text-[#D8D8D1] text-base md:text-lg leading-relaxed">
+                    <p className="text-[var(--ink-2)] text-base md:text-lg leading-relaxed">
                       Hệ thống ưu tiên dữ liệu tọa độ từ cảm biến radar HLK-LD2450 khi dữ liệu còn mới, và tự động chuyển sang bám theo tâm khung hình YOLO (640x480) làm phương án dự phòng khi mất tín hiệu radar.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 font-mono text-sm">
-                    <div className="border border-[#333330] bg-[#050505] p-6 space-y-3">
+                    <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-6 space-y-3">
                       <div className="text-[#4ade80] font-bold uppercase tracking-widest">
                         1. Tính góc quay PAN / TILT từ tọa độ Radar (mm)
                       </div>
-                      <pre className="text-[#D8D8D1] overflow-x-auto leading-relaxed">
+                      <pre className="text-[#dce3f5] overflow-x-auto leading-relaxed">
 {`azimuth   = atan2(x, y) * 180 / pi
 PAN       = 90 - azimuth
 
@@ -1395,11 +1432,11 @@ TILT      = 90 - elevation`}
                       </pre>
                     </div>
 
-                    <div className="border border-[#333330] bg-[#050505] p-6 space-y-3">
-                      <div className="text-[#3B82F6] font-bold uppercase tracking-widest">
+                    <div className="border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-6 space-y-3">
+                      <div className="text-[#60a5fa] font-bold uppercase tracking-widest">
                         2. Bám theo hình ảnh (Vision Fallback 640x480) &amp; Tọa độ phòng
                       </div>
-                      <pre className="text-[#D8D8D1] overflow-x-auto leading-relaxed">
+                      <pre className="text-[#dce3f5] overflow-x-auto leading-relaxed">
 {`# Điều chỉnh tỷ lệ theo độ lệch tâm ảnh (320, 240)
 error_x = x_normalized - 320
 error_y = y_normalized - 240
@@ -1426,28 +1463,28 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                   className="space-y-8"
                 >
                   <div className="space-y-3">
-                    <h3 className="font-serif text-3xl md:text-4xl text-white font-light">
+                    <h3 className="font-serif text-3xl md:text-4xl text-[var(--ink)] font-semibold">
                       Phần 5: Giao thức API, truy cập riêng tư với Tailscale &amp; Xử lý sự cố
                     </h3>
-                    <p className="text-[#D8D8D1] text-base md:text-lg leading-relaxed">
+                    <p className="text-[var(--ink-2)] text-base md:text-lg leading-relaxed">
                       Để bảo vệ quyền riêng tư, toàn bộ luồng video và AI được xử lý trên máy chủ gia đình. Người chăm sóc truy cập Dashboard từ điện thoại hoặc máy tính bảng bên ngoài thông qua mạng riêng ảo <strong>Tailscale</strong> (chỉ cấp quyền ACL cho cổng TCP 3000 và TCP 8000), không cần mở cổng (port-forward) camera hay MQTT broker ra Internet công cộng.
                     </p>
                   </div>
 
-                  <div className="overflow-x-auto border border-[#333330]">
+                  <div className="overflow-x-auto border-2 border-[var(--border-ink)]">
                     <table className="w-full text-left font-mono text-sm">
-                      <thead className="bg-[#111111] text-[#4ade80] uppercase border-b border-[#333330]">
+                      <thead className="bg-[var(--surface-2)] text-[var(--soc-ink)] uppercase border-b-2 border-[var(--border-ink)]">
                         <tr>
                           <th className="p-4">Method</th>
                           <th className="p-4">Endpoint (Port :8000)</th>
                           <th className="p-4">Chức năng</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#333330] text-[#D8D8D1]">
+                      <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--ink-2)]">
                         {API_ENDPOINTS.map((ep) => (
-                          <tr key={ep.path} className="hover:bg-[#111111]/60">
-                            <td className="p-4 text-[#4ade80] font-bold">{ep.method}</td>
-                            <td className="p-4 text-white font-semibold">{ep.path}</td>
+                          <tr key={ep.path} className="hover:bg-[var(--surface-2)]/60">
+                            <td className="p-4 text-[var(--soc-ink)] font-bold">{ep.method}</td>
+                            <td className="p-4 text-[var(--ink)] font-semibold">{ep.path}</td>
                             <td className="p-4 font-sans text-base">{ep.desc}</td>
                           </tr>
                         ))}
@@ -1456,24 +1493,24 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                   </div>
 
                   <div className="space-y-4">
-                    <div className="font-mono text-sm text-amber-400 font-bold uppercase tracking-widest">
+                    <div className="font-mono text-sm text-[#b45309] dark:text-[#fbbf24] font-bold uppercase tracking-widest">
                       Chẩn đoán và xử lý sự cố
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                       {TROUBLESHOOTING_ITEMS.map((item) => (
                         <div
                           key={item.symptom}
-                          className="border border-[#333330] bg-[#111111] p-6 space-y-2.5"
+                          className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-6 space-y-2.5"
                         >
-                          <div className="font-mono text-sm font-bold text-white flex items-start gap-2.5">
-                            <AlertTriangle size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                          <div className="font-mono text-sm font-bold text-[var(--ink)] flex items-start gap-2.5">
+                            <AlertTriangle size={16} className="text-[#d97706] dark:text-[#fbbf24] shrink-0 mt-0.5" />
                             <span>{item.symptom}</span>
                           </div>
-                          <p className="text-sm text-[#A9A9A2] leading-relaxed">
-                            <strong>Nguyên nhân:</strong> {item.cause}
+                          <p className="text-sm text-[var(--ink-muted)] leading-relaxed">
+                            <strong className="text-[var(--ink)]">Nguyên nhân:</strong> {item.cause}
                           </p>
-                          <p className="text-sm text-[#D8D8D1] leading-relaxed">
-                            <strong className="text-[#4ade80]">Khắc phục:</strong> {item.fix}
+                          <p className="text-sm text-[var(--ink-2)] leading-relaxed">
+                            <strong className="text-[var(--soc-ink)]">Khắc phục:</strong> {item.fix}
                           </p>
                         </div>
                       ))}
@@ -1487,12 +1524,12 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
 
         {/* 5. HARDWARE PINOUT & DEPLOYMENT CONFIGURATOR */}
         <section className="space-y-6">
-          <div className="border-b border-[#333330] pb-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="border-b-2 border-[var(--border-ink)] pb-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
-              <p className="font-mono text-xs md:text-sm uppercase tracking-[0.2em] text-[#4ade80] mb-1.5">
+              <p className="font-mono text-xs md:text-sm font-bold uppercase tracking-[0.2em] text-[var(--soc-ink)] mb-1.5">
                 04 / HARDWARE PINOUT &amp; DEPLOYMENT BLUEPRINT
               </p>
-              <h2 className="font-serif text-3xl sm:text-4xl font-light text-white">
+              <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-[var(--ink)]">
                 Đấu nối phần cứng và cấu hình
               </h2>
             </div>
@@ -1509,10 +1546,10 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                   <button
                     key={tab.id}
                     onClick={() => setActiveBlueprintTab(tab.id)}
-                    className={`px-4 py-2.5 border transition-all flex items-center gap-2 cursor-pointer ${
+                    className={`studio-btn px-4 py-2.5 flex items-center gap-2 cursor-pointer font-bold ${
                       active
-                        ? 'border-[#4ade80] bg-[#111111] text-[#4ade80] font-bold shadow-[0_0_18px_rgba(74,222,128,0.12)]'
-                        : 'border-[#333330] bg-[#0A0A0A] text-[#D8D8D1] hover:border-[#A9A9A2]'
+                        ? 'bg-[var(--accent-lime)] text-[#0e0e11]'
+                        : 'bg-[var(--surface)] text-[var(--ink)]'
                     }`}
                   >
                     <Icon size={14} />
@@ -1523,7 +1560,7 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
             </div>
           </div>
 
-          <div className="border border-[#333330] bg-[#0A0A0A] p-6 md:p-8">
+          <div className="studio-card p-6 md:p-8">
             <AnimatePresence mode="wait">
               {activeBlueprintTab === 'wiring' && (
                 <motion.div
@@ -1538,27 +1575,27 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                     {HARDWARE_PINOUT.map((group) => (
                       <div
                         key={group.module}
-                        className="border border-[#333330] bg-[#050505] p-5 flex flex-col justify-between space-y-4"
+                        className="border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-5 flex flex-col justify-between space-y-4"
                       >
                         <div className="space-y-3">
-                          <div className="font-mono text-xs md:text-sm font-bold text-[#4ade80] border-b border-[#333330] pb-2.5">
+                          <div className="font-mono text-xs md:text-sm font-bold text-[var(--soc-ink)] border-b-2 border-[var(--border-subtle)] pb-2.5">
                             {group.module}
                           </div>
                           <div className="space-y-2.5 font-mono text-xs">
                             {group.connection.map((c) => (
-                              <div key={c.pinFrom} className="bg-[#111111] border border-[#262624] p-2.5 space-y-1">
-                                <div className="flex items-center justify-between text-white font-semibold">
+                              <div key={c.pinFrom} className="bg-[var(--surface)] border border-[var(--border-ink)] p-2.5 space-y-1">
+                                <div className="flex items-center justify-between text-[var(--ink)] font-bold">
                                   <span>{c.pinFrom}</span>
-                                  <span className="text-[#4ade80]">-&gt;</span>
-                                  <span className="text-[#3B82F6]">{c.pinTo}</span>
+                                  <span className="text-[var(--soc-ink)]">-&gt;</span>
+                                  <span className="text-[var(--accent)]">{c.pinTo}</span>
                                 </div>
-                                <div className="text-[11px] text-[#A9A9A2] font-sans">{c.signal}</div>
+                                <div className="text-[11px] text-[var(--ink-muted)] font-sans">{c.signal}</div>
                               </div>
                             ))}
                           </div>
                         </div>
 
-                        <div className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/30 p-3 leading-relaxed">
+                        <div className="text-xs text-[#78350f] dark:text-[#fde68a] bg-[#fef3c7] dark:bg-[#2a1d06] border-2 border-[#d97706] p-3 leading-relaxed">
                           <strong className="font-mono uppercase mr-1">Lưu ý phần cứng:</strong>
                           {group.note}
                         </div>
@@ -1578,38 +1615,38 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                   className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
                 >
                   {/* Left: Interactive Config Form */}
-                  <div className="lg:col-span-5 border border-[#333330] bg-[#050505] p-5 space-y-4 font-mono text-xs">
-                    <div className="text-white font-bold uppercase tracking-wider border-b border-[#333330] pb-2.5">
+                  <div className="lg:col-span-5 border-2 border-[var(--border-ink)] bg-[var(--surface-2)] p-5 space-y-4 font-mono text-xs">
+                    <div className="text-[var(--ink)] font-bold uppercase tracking-wider border-b-2 border-[var(--border-subtle)] pb-2.5">
                       THÔNG SỐ MẠNG &amp; AI TÙY CHỈNH
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="block text-[#A9A9A2]">IP Máy chủ MQTT Broker (Mosquitto)</label>
+                      <label className="block font-bold text-[var(--ink-muted)]">IP Máy chủ MQTT Broker (Mosquitto)</label>
                       <input
                         type="text"
                         value={envConfig.mqttBroker}
                         onChange={(e) => setEnvConfig({ ...envConfig, mqttBroker: e.target.value })}
-                        className="w-full bg-[#111111] border border-[#333330] focus:border-[#4ade80] px-3 py-2 text-white outline-none"
+                        className="w-full bg-[var(--surface)] border-2 border-[var(--border-ink)] focus:border-[var(--accent)] px-3 py-2 text-[var(--ink)] outline-none"
                       />
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="block text-[#A9A9A2]">IP Module ESP32-CAM (Cổng :81 / :82)</label>
+                      <label className="block font-bold text-[var(--ink-muted)]">IP Module ESP32-CAM (Cổng :81 / :82)</label>
                       <input
                         type="text"
                         value={envConfig.camIp}
                         onChange={(e) => setEnvConfig({ ...envConfig, camIp: e.target.value })}
-                        className="w-full bg-[#111111] border border-[#333330] focus:border-[#4ade80] px-3 py-2 text-white outline-none"
+                        className="w-full bg-[var(--surface)] border-2 border-[var(--border-ink)] focus:border-[var(--accent)] px-3 py-2 text-[var(--ink)] outline-none"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1.5">
-                        <label className="block text-[#A9A9A2]">Giới hạn AI FPS</label>
+                        <label className="block font-bold text-[var(--ink-muted)]">Giới hạn AI FPS</label>
                         <select
                           value={envConfig.aiFps}
                           onChange={(e) => setEnvConfig({ ...envConfig, aiFps: e.target.value })}
-                          className="w-full bg-[#111111] border border-[#333330] focus:border-[#4ade80] px-3 py-2 text-white outline-none"
+                          className="w-full bg-[var(--surface)] border-2 border-[var(--border-ink)] focus:border-[var(--accent)] px-3 py-2 text-[var(--ink)] outline-none"
                         >
                           <option value="10">10 FPS (Tiết kiệm CPU)</option>
                           <option value="15">15 FPS (Khuyên dùng)</option>
@@ -1618,11 +1655,11 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="block text-[#A9A9A2]">Thời gian xác nhận ngã</label>
+                        <label className="block font-bold text-[var(--ink-muted)]">Thời gian xác nhận ngã</label>
                         <select
                           value={envConfig.confirmSec}
                           onChange={(e) => setEnvConfig({ ...envConfig, confirmSec: e.target.value })}
-                          className="w-full bg-[#111111] border border-[#333330] focus:border-[#4ade80] px-3 py-2 text-white outline-none"
+                          className="w-full bg-[var(--surface)] border-2 border-[var(--border-ink)] focus:border-[var(--accent)] px-3 py-2 text-[var(--ink)] outline-none"
                         >
                           <option value="1.5">1.5 giây (Nhạy cao)</option>
                           <option value="2.0">2.0 giây (Mặc định)</option>
@@ -1632,11 +1669,11 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="block text-[#A9A9A2]">Giao thức điều khiển Servo MQTT</label>
+                      <label className="block font-bold text-[var(--ink-muted)]">Giao thức điều khiển Servo MQTT</label>
                       <select
                         value={envConfig.servoProtocol}
                         onChange={(e) => setEnvConfig({ ...envConfig, servoProtocol: e.target.value })}
-                        className="w-full bg-[#111111] border border-[#333330] focus:border-[#4ade80] px-3 py-2 text-white outline-none"
+                        className="w-full bg-[var(--surface)] border-2 border-[var(--border-ink)] focus:border-[var(--accent)] px-3 py-2 text-[var(--ink)] outline-none"
                       >
                         <option value="legacy_step">legacy_step (LEFT / RIGHT / UP / DOWN / RESET)</option>
                         <option value="angle_direct">angle_direct (Góc tuyệt đối PAN / TILT)</option>
@@ -1645,27 +1682,27 @@ Y_room  = radar_y - x*sin(theta) + y*cos(theta)`}
                   </div>
 
                   {/* Right: Generated backend/.env & Startup Commands */}
-                  <div className="lg:col-span-7 border border-[#333330] bg-[#050505] p-5 flex flex-col justify-between space-y-4 font-mono text-xs">
+                  <div className="lg:col-span-7 border-2 border-[var(--border-ink)] bg-[#0a0c12] text-white p-5 flex flex-col justify-between space-y-4 font-mono text-xs">
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between border-b border-[#333330] pb-2.5">
+                      <div className="flex items-center justify-between border-b border-[#252b3d] pb-2.5">
                         <span className="text-[#4ade80] font-bold">FILE CẤU HÌNH: backend/.env</span>
                         <button
                           onClick={handleCopyEnv}
-                          className="px-3 py-1 border border-[#4ade80] text-[#4ade80] hover:bg-[#4ade80] hover:text-black transition-colors flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1 border border-[#4ade80] text-[#4ade80] hover:bg-[#4ade80] hover:text-black transition-colors flex items-center gap-1.5 cursor-pointer font-bold"
                         >
                           {copiedEnv ? <Check size={13} /> : <Copy size={13} />}
                           <span>{copiedEnv ? 'Đã sao chép' : 'Sao chép .env'}</span>
                         </button>
                       </div>
 
-                      <pre className="bg-[#0A0A0A] border border-[#222220] p-4 text-[#D8D8D1] overflow-x-auto leading-relaxed">
+                      <pre className="bg-[#06080d] border border-[#252b3d] p-4 text-[#dce3f5] overflow-x-auto leading-relaxed">
                         {generatedEnvText}
                       </pre>
                     </div>
 
-                    <div className="space-y-2 border-t border-[#222220] pt-3">
+                    <div className="space-y-2 border-t border-[#252b3d] pt-3">
                       <div className="text-white font-semibold">LỆNH KHỞI CHẠY NHANH (BACKEND &amp; DASHBOARD):</div>
-                      <pre className="bg-[#0A0A0A] border border-[#222220] p-3 text-[#4ade80] overflow-x-auto leading-relaxed">
+                      <pre className="bg-[#06080d] border border-[#252b3d] p-3 text-[#4ade80] overflow-x-auto leading-relaxed">
 {`# 1. Khởi chạy AI Backend (FastAPI + YOLOv8m-pose + MQTT Worker)
 cd backend && uvicorn main:app --host 0.0.0.0 --port 8000
 
@@ -1681,35 +1718,42 @@ cd frontend && npm run dev`}
         </section>
 
         {/* Bottom Return Link */}
-        <div className="pt-8 border-t border-[#333330] space-y-8">
+        <div className="pt-8 border-t-2 border-[var(--border-ink)] space-y-8">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-sm">
             <Link
               href="/#sec-fallguard"
-              className="uppercase tracking-widest text-[#D8D8D1] hover:text-[#4ade80] transition-colors inline-flex items-center gap-2.5 border border-[#333330] hover:border-[#4ade80] px-6 py-3"
+              className="studio-btn bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--accent)] hover:text-white font-bold uppercase tracking-widest inline-flex items-center gap-2.5 px-6 py-3"
             >
               <ArrowLeft size={16} />
-              <span>[ RETURN TO MAIN PAGE ]</span>
+              <span>RETURN TO MAIN PAGE</span>
             </Link>
             <a
               href="https://github.com/anphan991/Embedded_System"
               target="_blank"
               rel="noopener noreferrer"
-              className="uppercase tracking-widest text-[#4ade80] hover:underline inline-flex items-center gap-2"
+              className="uppercase tracking-widest font-bold text-[var(--soc-ink)] hover:underline inline-flex items-center gap-2"
             >
               <span>github.com/anphan991/Embedded_System</span>
               <ExternalLink size={15} />
             </a>
           </div>
 
-
-        <div className="pt-6 flex items-center justify-center font-mono text-xs text-[#A9A9A2]">
-          <p className="font-serif italic text-xl sm:text-2xl text-white tracking-wide text-center">
-            <span className="text-green-400 not-italic font-mono animate-pulse">_</span>
-            Anyways, cya in the next chaos<span className="text-green-400 not-italic font-mono animate-pulse">_</span>
-          </p>
-        </div>
+          <div className="pt-4 flex items-center justify-center font-mono text-xs text-[var(--ink-muted)]">
+            <p className="font-serif italic text-xl sm:text-2xl text-[var(--ink)] tracking-wide text-center">
+              <span className="text-[var(--soc-ink)] not-italic font-mono animate-pulse">_</span>
+              Anyways, cya in the next chaos<span className="text-[var(--soc-ink)] not-italic font-mono animate-pulse">_</span>
+            </p>
+          </div>
         </div>
       </main>
     </div>
+  );
+}
+
+export default function FallGuardProjectPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[var(--bg)]" />}>
+      <FallGuardProjectContent />
+    </Suspense>
   );
 }

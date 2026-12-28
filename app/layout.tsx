@@ -1,84 +1,98 @@
-import type { Metadata } from 'next'
-// 1. Import font từ next/font/google
-import { Inter, JetBrains_Mono, Cormorant_Garamond } from 'next/font/google'
-import './globals.css'
-import { Analytics } from "@vercel/analytics/react"
-import { SpeedInsights } from "@vercel/speed-insights/next";
+import type { Metadata } from 'next';
+import { Inter, JetBrains_Mono, Cormorant_Garamond } from 'next/font/google';
+import './globals.css';
+import { Analytics } from '@vercel/analytics/react';
+import { SpeedInsights } from '@vercel/speed-insights/next';
+import GraphPaperCanvas from '@/components/GraphPaperCanvas';
+import BrainrotLoader from '@/components/BrainrotLoader';
+import QuickJumpPalette from '@/components/QuickJumpPalette';
+import { getAllSearchItems } from '@/lib/content';
 
-// 2. Cấu hình Font Sans (Inter) với subset 'vietnamese'
-const inter = Inter({ 
-  subsets: ['vietnamese'], // BẮT BUỘC để không lỗi tiếng Việt
+const inter = Inter({
+  subsets: ['latin', 'vietnamese'],
   variable: '--font-inter',
   display: 'swap',
-})
+});
 
-// 3. Cấu hình Font Mono (JetBrains Mono) cho Terminal
 const jetbrainsMono = JetBrains_Mono({
-  subsets: ['vietnamese'], // BẮT BUỘC
+  subsets: ['latin', 'vietnamese'],
   variable: '--font-mono',
   display: 'swap',
-})
+});
 
-// Font Serif phong cách tạp chí nghệ thuật
 const cormorant = Cormorant_Garamond({
-  weight: ['300', '400', '500', '600'],
-  subsets: ['vietnamese'],
+  weight: ['300', '400', '500', '600', '700'],
+  subsets: ['latin', 'vietnamese'],
   variable: '--font-serif',
   display: 'swap',
   style: ['normal', 'italic'],
-})
+});
 
 export const metadata: Metadata = {
-  title: "Hello World!",
-  description: "AP's playground for system tinkering and learning",
-
+  metadataBase: new URL('https://kanp9.io.vn'),
+  title: {
+    default: 'Hello World!',
+    template: '%s | An Phan',
+  },
+  description:
+    ":0",
   manifest: '/favicon_io/site.webmanifest',
-  
+  openGraph: {
+    type: 'website',
+    locale: 'vi_VN',
+    siteName: 'An Phan (@anphan991)',
+    title: 'An Phan (@anphan991) — InfoSec, Applied Crypto & Systems Studio',
+    description:
+      'Interactive InfoSec portfolio, Wazuh Home SOC Lab, Zero-Trust e-Gov PKI, RFID Vault, and FallGuard AI.',
+    url: 'https://kanp9.io.vn',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'An Phan (@anphan991) — InfoSec & Systems',
+    description:
+      'Zero-Trust PKI, Wazuh SOC Lab, ESP32 RFID Vault & FallGuard Spatial Care.',
+  },
   icons: {
     icon: [
       { url: '/favicon_io/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
       { url: '/favicon_io/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
     ],
-    apple: [
-      { url: '/favicon_io/apple-touch-icon.png' },
-    ],
+    apple: [{ url: '/favicon_io/apple-touch-icon.png' }],
   },
 };
 
-import Cursor from '@/components/Cursor'
-import BrainrotLoader from '@/components/BrainrotLoader'
-
+// Default to Dark CRT Console over Studio Grid unless user explicitly saved 'light'
+const THEME_INIT_SCRIPT = `(function(){try{var saved=localStorage.getItem('ap-theme');var isLight=saved==='light';var r=document.documentElement;r.classList.toggle('light-theme',isLight);r.classList.toggle('dark',!isLight);r.dataset.theme=isLight?'light':'dark';r.style.colorScheme=isLight?'light':'dark';}catch(e){}})();`;
 
 export default function RootLayout({
   children,
 }: {
-  children: React.ReactNode
+  children: React.ReactNode;
 }) {
+  const searchItems = getAllSearchItems();
+  const enableVercelTelemetry =
+    process.env.VERCEL === '1' && process.env.NODE_ENV === 'production';
+
   return (
-    <html lang="vi" className="dark">
+    <html lang="vi" className="dark" data-theme="dark" suppressHydrationWarning>
       <head>
-        {/* KHZ Intro Veil: sets show-intro class before first paint, once per session */}
-        <script dangerouslySetInnerHTML={{ __html: `
-          try {
-            if (!sessionStorage.getItem('khzIntro') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-              document.documentElement.classList.add('show-intro');
-              sessionStorage.setItem('khzIntro', '1');
-            }
-          } catch(e) {}
-        `}} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      {/* 4. Nhúng biến font vào thẻ body */}
-      <body className={`${inter.variable} ${jetbrainsMono.variable} ${cormorant.variable} font-sans antialiased bg-[#0a0a0a]`}>
-        <Cursor />
+      <body
+        suppressHydrationWarning
+        className={`${inter.variable} ${jetbrainsMono.variable} ${cormorant.variable} font-sans antialiased`}
+      >
+        <GraphPaperCanvas />
         <BrainrotLoader />
-        {/* Intro veil overlay */}
-        <div className="intro-veil" aria-hidden="true">
-          <span className="intro-veil__mark">@AP991</span>
-        </div>
+        <QuickJumpPalette items={searchItems} />
         {children}
-        <Analytics />
-        <SpeedInsights />
+        {enableVercelTelemetry && (
+          <>
+            <Analytics />
+            <SpeedInsights />
+          </>
+        )}
       </body>
     </html>
-  )
+  );
 }

@@ -1,4 +1,9 @@
-# Phần 2: Connect Agents & Sysmon Configuration
+---
+title: "Phần 2: Connect Agents & Sysmon Configuration"
+date: "2026-08-25"
+description: "Provisioning Ubuntu & Windows 10 endpoint, cấu hình RDP, triển khai Wazuh Agent và Sysmon theo cấu hình modular để thu thập log chuyên sâu."
+tags: ["Wazuh", "Sysmon", "Windows", "Linux", "SOC Lab"]
+---
 
 Sau khi hoàn tất cấu hình Wazuh Server ở Phần 1, bước tiếp theo là provision các máy ảo endpoint và cài đặt Wazuh Agent để thu thập log.
 

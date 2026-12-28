@@ -1,6 +1,8 @@
 ---
 title: "Phần 5: Recon, Web, WAF và Wazuh (Cyber Kill Chain)"
 date: "2026-10-09"
+description: "Mô phỏng toàn bộ Cyber Kill Chain với Nmap, DVWA, ModSecurity WAF, Suricata IDS, Wazuh FIM và đối chiếu timeline đa lớp trên Wazuh SIEM."
+tags: ["Cyber Kill Chain", "Suricata", "ModSecurity WAF", "Wazuh", "SOC Lab"]
 ---
 
 Mô phỏng các giai đoạn của **Cyber Kill Chain** trong môi trường mạng VMware cô lập nhằm kiểm chứng khả năng thu thập và đối chiếu telemetry đa lớp giữa **Suricata IDS**, **ModSecurity WAF**, **Wazuh FIM** và **Wazuh SIEM**.

@@ -1,4 +1,9 @@
-# Phần 4: Build a Dashboard 
+---
+title: "Phần 4: Build a SOC Monitoring Dashboard"
+date: "2026-09-12"
+description: "Thiết kế bảng điều khiển Wazuh trực quan hóa Failed Logon (4625), biến động tài khoản, leo thang đặc quyền và các lệnh thực thi phổ biến."
+tags: ["Dashboard", "Wazuh", "Visualization", "SOC Lab"]
+---
 
 Trong phần này, chúng ta sẽ thiết lập dashboard trên Wazuh nhằm trực quan hóa dữ liệu telemetry, hỗ trợ quá trình theo dõi và phản ứng trước các sự kiện an ninh. Việc tổ chức dashboard một cách có hệ thống sẽ tối ưu hóa khả năng nhận diện các chiến dịch tấn công, bắt đầu từ các kỹ thuật dò quét thông tin xác thực cho đến các hành vi thao túng tài khoản.
 
