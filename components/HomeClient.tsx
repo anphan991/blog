@@ -694,10 +694,10 @@ export default function HomeClient({ githubData }: HomeClientProps) {
                         {
                           id: 'matrix',
                           name: 'THE MATRIX',
-                          role: 'CURRENT DOMAIN',
+                          role: 'DEEP DIVE',
                           img: '/the_matrix.jpg',
-                          badge: 'LIVE',
-                          link: 'https://kanp9.io.vn/',
+                          badge: 'V3',
+                          link: 'https://v3.kanp9.io.vn/',
                         },
                         {
                           id: 'cybercore',
